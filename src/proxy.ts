@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, cookieOptions } from "@/lib/auth/cookies";
+import { MAINTENANCE_HTML, maintenanceOn, passesMaintenance } from "@/lib/maintenance";
 
 // Optimistic check only: no session cookie means "go and sign in". Every page and action still
 // checks the session against the database (src/lib/auth/session.ts) before touching data.
@@ -12,6 +13,12 @@ const SESSION_SECONDS = 90 * 86400;
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  if (maintenanceOn() && !passesMaintenance(pathname)) {
+    return new NextResponse(MAINTENANCE_HTML, {
+      status: 503,
+      headers: { "content-type": "text/html; charset=utf-8", "retry-after": "300", "cache-control": "no-store" },
+    });
+  }
   const token = request.cookies.get(SESSION_COOKIE)?.value;
 
   if (!token && !PUBLIC.some((p) => p.test(pathname))) {

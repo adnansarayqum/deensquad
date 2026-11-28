@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { getCurrentUser } from "@/lib/auth/session";
+import { maintenanceOn } from "@/lib/maintenance";
 import { receiveMedia } from "@/lib/media/upload";
 
 // Staff's photo and video uploads from the picker (MediaPicker): the raw file as the request body, one per request,
@@ -10,6 +11,8 @@ import { receiveMedia } from "@/lib/media/upload";
 export const maxDuration = 300;
 
 export async function POST(request: Request) {
+  // Outside the proxy (which would cut a large body), so it checks maintenance itself.
+  if (maintenanceOn()) return Response.json({ error: "The app is being updated. Try again in a few minutes." }, { status: 503 });
   const user = await getCurrentUser();
   if (!user) return Response.json({ error: "Your sign-in has run out. Sign in again." }, { status: 401 });
   if (!user.staff) return Response.json({ error: "Only the club's staff can add photos and videos." }, { status: 403 });
