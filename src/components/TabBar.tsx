@@ -3,22 +3,45 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
-import { CalendarDays, House, ListChecks, ShoppingBag, Users } from "lucide-react";
+import {
+  CalendarDays,
+  House,
+  ListChecks,
+  ShoppingBag,
+  Users,
+} from "lucide-react";
 import { tabFor } from "@/lib/parent/tabs";
 import { ICON_STROKE } from "@/components/ui";
 
-export function TabBar({ unread, todo = 0, photo = null }: { unread: number; todo?: number; photo?: string | null }) {
+export function TabBar({
+  unread,
+  todo = 0,
+  photo = null,
+}: {
+  unread: number;
+  todo?: number;
+  photo?: string | null;
+}) {
   // Pages under a tab keep it lit (the QR code under Sessions, Messages under Family), and a page opened from
   // another tab says so with ?from= (medical needs from To-do), so the bar doesn't jump mid-task.
-  const active = tabFor(useSelectedLayoutSegment(), useSearchParams().get("from"));
+  const active = tabFor(
+    useSelectedLayoutSegment(),
+    useSearchParams().get("from"),
+  );
   // The bar grows with large text and zoom: tell the page its real height (--tab-bar-height, used by the parent
-  // layout's bottom padding) so nothing at the bottom of a screen, like the QR code's tips, sits behind it.
-  const bar = useRef<HTMLElement>(null);
+  // layout's bottom padding) so nothing at the bottom of a screen, like the QR code's tips, sits behind it. It is
+  // measured on the outer frame, so the gap under the floating bar is counted too.
+  const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = bar.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const root = document.documentElement;
-    const observer = new ResizeObserver(() => root.style.setProperty("--tab-bar-height", `${Math.ceil(el.getBoundingClientRect().height)}px`));
+    const observer = new ResizeObserver(() =>
+      root.style.setProperty(
+        "--tab-bar-height",
+        `${Math.ceil(el.getBoundingClientRect().height)}px`,
+      ),
+    );
     observer.observe(el);
     return () => {
       observer.disconnect();
@@ -33,48 +56,71 @@ export function TabBar({ unread, todo = 0, photo = null }: { unread: number; tod
     { segment: "player", label: "Family", icon: Users },
   ] as const;
   return (
-    <nav
+    // A floating bar (28 Nov 2026, the owner's choice): a rounded card held clear of the screen's edges, the page
+    // showing through the gap. The frame lets taps in the gap through to the page; only the bar takes them.
+    <div
       ref={bar}
-      aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-20 mx-auto app-column border-t border-line bg-paper/95 px-1 backdrop-blur pt-1.5 pb-[max(env(safe-area-inset-bottom),16px)]"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-3 pb-[max(env(safe-area-inset-bottom),12px)]"
     >
-      <ul className="grid grid-cols-5">
-        {tabs.map(({ segment, label, icon: Icon }) => {
-          const isActive = active === segment;
-          return (
-            <li key={segment}>
-              <Link
-                href={`/${segment}`}
-                aria-current={isActive ? "page" : undefined}
-                className={`relative flex min-h-12 flex-col items-center gap-0.5 py-1 text-meta font-bold ${isActive ? "text-grass-text" : "text-ink-muted"}`}
-              >
-                {/* The tab you're on: its icon sits in a soft green pill, and the label turns green. */}
-                <span className={`grid h-8 w-14 place-items-center rounded-pill transition-colors ${isActive ? "bg-grass-tint" : ""}`}>
-                  {segment === "player" && photo ? (
-                    // The child's photo as the Family tab, like a profile tab; a green ring on the tab you're on.
-                    // eslint-disable-next-line @next/next/no-img-element -- served by the app's own /api/files with row level security
-                    <img
-                      src={`/api/files/${photo}`}
-                      alt=""
-                      width={24}
-                      height={24}
-                      decoding="async"
-                      className={`h-6 w-6 rounded-pill object-cover ${isActive ? "ring-2 ring-grass-text" : "ring-1 ring-line"}`}
+      <nav
+        aria-label="Main"
+        className="pointer-events-auto mx-auto app-column rounded-[24px] border border-line bg-paper/95 px-1 py-1.5 shadow-card backdrop-blur"
+      >
+        <ul className="grid grid-cols-5">
+          {tabs.map(({ segment, label, icon: Icon }) => {
+            const isActive = active === segment;
+            return (
+              <li key={segment}>
+                <Link
+                  href={`/${segment}`}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`relative flex min-h-12 flex-col items-center gap-0.5 py-1 text-meta font-bold ${isActive ? "text-grass-text" : "text-ink-muted"}`}
+                >
+                  {/* The tab you're on: its icon sits in a soft green pill, and the label turns green. */}
+                  <span
+                    className={`grid h-8 w-14 place-items-center rounded-pill transition-colors ${isActive ? "bg-grass-tint" : ""}`}
+                  >
+                    {segment === "player" && photo ? (
+                      // The child's photo as the Family tab, like a profile tab; a green ring on the tab you're on.
+                      // eslint-disable-next-line @next/next/no-img-element -- served by the app's own /api/files with row level security
+                      <img
+                        src={`/api/files/${photo}`}
+                        alt=""
+                        width={24}
+                        height={24}
+                        decoding="async"
+                        className={`h-6 w-6 rounded-pill object-cover ${isActive ? "ring-2 ring-grass-text" : "ring-1 ring-line"}`}
+                      />
+                    ) : (
+                      <Icon
+                        aria-hidden
+                        size={24}
+                        strokeWidth={
+                          isActive ? ICON_STROKE.active : ICON_STROKE.normal
+                        }
+                      />
+                    )}
+                  </span>
+                  {/* At very narrow widths (200% zoom on a phone) the labels would be cut off, so only the icons show; the label stays as the name. */}
+                  <span className="max-w-full truncate px-0.5 max-[239px]:sr-only">
+                    {label}
+                  </span>
+                  {segment === "news" && unread > 0 ? (
+                    <Count n={unread} label="unread" />
+                  ) : null}
+                  {segment === "checklist" && todo > 0 ? (
+                    <Count
+                      n={todo}
+                      label={todo === 1 ? "thing to do" : "things to do"}
                     />
-                  ) : (
-                    <Icon aria-hidden size={24} strokeWidth={isActive ? ICON_STROKE.active : ICON_STROKE.normal} />
-                  )}
-                </span>
-                {/* At very narrow widths (200% zoom on a phone) the labels would be cut off, so only the icons show; the label stays as the name. */}
-                <span className="max-w-full truncate px-0.5 max-[239px]:sr-only">{label}</span>
-                {segment === "news" && unread > 0 ? <Count n={unread} label="unread" /> : null}
-                {segment === "checklist" && todo > 0 ? <Count n={todo} label={todo === 1 ? "thing to do" : "things to do"} /> : null}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+                  ) : null}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </div>
   );
 }
 
