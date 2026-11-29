@@ -55,7 +55,7 @@ export default async function PlayerPage({ searchParams }: PageProps<"/player">)
                 </span>
               ) : null}
               <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-1">
-                <h1 className="font-display text-[40px] leading-[0.9] tracking-[0.02em]">
+                <h1 className="font-display text-[40px] leading-[0.9] tracking-[0.02em]" data-bar-title={family.children.length > 1 ? `Family · ${child.firstName}` : undefined}>
                   {child.firstName} {child.lastName[0]}.
                 </h1>
                 <p className="text-small text-on-pitch-muted">
