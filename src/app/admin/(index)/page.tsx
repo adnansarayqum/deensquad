@@ -56,6 +56,9 @@ export default async function AdminHome() {
       <PageHeader title={`Assalamu alaikum, ${greetingName(user.staff.displayName)}`} subtitle={next ? `${next.day}: ${next.coming} of ${next.squad} ${next.squad === 1 ? "child" : "children"} coming` : undefined}
         actions={
           <>
+            <Link href="/admin/health" className="btn-chunky btn-paper">
+              Club health
+            </Link>
             <Link href="/admin/app-use" className="btn-chunky btn-paper">
               <ChartColumn aria-hidden size={20} />
               App use

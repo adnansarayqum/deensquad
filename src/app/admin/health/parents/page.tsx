@@ -1,0 +1,162 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { MessageSquare, Phone } from "lucide-react";
+import { PageHeader } from "@/components/admin/bits";
+import { FILTERS, TABS, TAB_LABELS, countHealth, filterLabel, healthRows, listDraft, listHeading, loadHealth, readFilter, readTab, type HealthCounts, type Tab } from "@/lib/admin/health";
+import { coachLimit, requireStaff } from "@/lib/auth/session";
+import { AGE_GROUPS } from "@/lib/domain";
+import { asUser } from "@/lib/db";
+import { dialable } from "@/lib/validate";
+
+export const metadata: Metadata = { title: "Club health: who" };
+
+const SHOWN = 60;
+const FACT: Record<string, string> = { warn: "bg-orange-tint text-kit-orange", ok: "bg-grass-tint text-grass-text", plain: "bg-fill text-ink" };
+
+function countFor(counts: HealthCounts, tab: Tab, f: string): number {
+  return (counts[tab] as Record<string, number>)[f] ?? 0;
+}
+
+/**
+ * The names behind a Club health number: families (reading, notifications) or children (attendance, payments),
+ * most worrying first, each with WhatsApp, Call and the family's chat, and one way to message the whole list.
+ */
+export default async function HealthParentsPage({ searchParams }: PageProps<"/admin/health/parents">) {
+  const user = await requireStaff();
+  const params = await searchParams;
+  const tab = readTab(params.tab);
+  const filter = readFilter(tab, params.f);
+  const allowed = coachLimit(user.staff!) ?? AGE_GROUPS;
+  const group = allowed.find((g) => g === params.group) ?? null;
+  const all = params.all === "1";
+  const facts = await asUser(user.id, (tx) => loadHealth(tx, group ? [group] : allowed));
+  const counts = countHealth(facts);
+  const rows = healthRows(facts, tab, filter);
+  const shown = all ? rows : rows.slice(0, SHOWN);
+  const isAdmin = user.staff!.role === "admin";
+  const q = (t: Tab, f: string, extra = "") => `/admin/health/parents?tab=${t}&f=${f}${group ? `&group=${group}` : ""}${extra}`;
+  const families = new Set(rows.map((r) => r.parents.map((p) => p.id).sort().join("|") || r.key)).size;
+  const draft = listDraft(tab, filter);
+  const list = `${tab}:${filter}${group ? `:${group}` : ""}`;
+
+  // The one way to reach the whole list: a post to just these families (replies come back as private chats), or the
+  // tool already made for the job (invites for parents not on the app, the how-to email for notifications off).
+  const bulk =
+    rows.length === 0
+      ? null
+      : tab === "notifications" && filter === "notin"
+        ? { href: "/admin/parents", label: "Go to invites for parents not on the app" }
+        : { href: `/admin/news?fromList=${encodeURIComponent(list)}#post-message`, label: families === 1 ? "Message this family" : `Message these ${families} families` };
+
+  return (
+    <div className="flex flex-col gap-4 lg:max-w-3xl">
+      <PageHeader back={{ href: group ? `/admin/health?group=${group}` : "/admin/health", label: "Club health" }} title="Behind the numbers" subtitle={group ? `${group} only.` : undefined}>
+        <nav aria-label="Show by" className="grid grid-cols-2 gap-1 rounded-web bg-fill p-1 sm:grid-cols-4">
+          {TABS.map((t) => (
+            <Link
+              key={t}
+              href={q(t, FILTERS[t][0])}
+              aria-current={t === tab ? "page" : undefined}
+              className={`grid min-h-12 place-items-center rounded-dash px-2 text-small font-bold ${t === tab ? "bg-paper text-ink shadow-card" : "text-ink-muted"}`}
+            >
+              {TAB_LABELS[t]}
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="Which" className="flex flex-wrap gap-2">
+          {FILTERS[tab].map((f) => (
+            <Link
+              key={f}
+              href={q(tab, f)}
+              aria-current={f === filter ? "page" : undefined}
+              className={`inline-flex min-h-12 items-center rounded-pill border px-4 text-small font-bold ${f === filter ? "border-pitch bg-pitch text-on-pitch" : "border-line bg-paper text-ink"}`}
+            >
+              {filterLabel(tab, f)} {countFor(counts, tab, f)}
+            </Link>
+          ))}
+        </nav>
+      </PageHeader>
+
+      <h2 className="text-subhead font-bold">{rows.length ? listHeading(facts, tab, filter, rows.length) : "Nobody here."}</h2>
+      {tab === "attendance" ? <p className="-mt-2 text-small text-ink-muted">Sessions in a row, counting only ones where their group&rsquo;s register was taken.</p> : null}
+
+      {bulk ? (
+        <div className="flex flex-col gap-1 rounded-app border border-line bg-paper p-3">
+          <Link href={bulk.href} className="btn-chunky btn-grass w-full">
+            {bulk.label}
+          </Link>
+          {draft && bulk.href.startsWith("/admin/news") ? <p className="text-meta text-ink-muted">Opens a message ready to check and send. Each family gets it privately and replies come to your Inbox.</p> : null}
+          <div className="flex flex-wrap gap-x-5">
+            {tab === "notifications" && filter === "off" ? (
+              <Link href="/admin/notifications?show=off" className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
+                Email them how to turn notifications on
+              </Link>
+            ) : null}
+            {isAdmin ? (
+              <a href={`/api/admin/health?tab=${tab}&f=${filter}${group ? `&group=${group}` : ""}`} className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
+                Download this list as a spreadsheet
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      <ul className="flex flex-col gap-2.5">
+        {shown.map((r) => (
+          <li key={r.key} className="flex flex-col gap-2.5 rounded-app border border-line bg-paper p-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <Link href={`/admin/families/${r.childId}`} className="text-body font-bold text-ink underline decoration-line underline-offset-4">
+                  {r.title}
+                </Link>
+                <p className="text-small text-ink-muted">{r.sub}</p>
+              </div>
+              <span className={`shrink-0 rounded-pill px-2.5 py-1 text-meta font-bold ${FACT[r.tone]}`}>{r.fact}</span>
+            </div>
+            <p className="text-small text-ink-muted">{r.detail}</p>
+            <div className="flex flex-col gap-2">
+              {r.parents.map((p) => (
+                <div key={p.id} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 basis-full truncate text-small font-bold sm:basis-32">{p.name}</span>
+                  {p.phone ? (
+                    <>
+                      <a
+                        href={`https://wa.me/${dialable(p.phone)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`WhatsApp ${p.name}`}
+                        className="inline-flex min-h-12 items-center gap-1.5 rounded-web bg-grass px-3.5 text-small font-bold text-on-grass"
+                      >
+                        WhatsApp
+                      </a>
+                      <a href={`tel:${p.phone.replace(/\s/g, "")}`} aria-label={`Call ${p.name}`} className="inline-flex min-h-12 items-center gap-1.5 rounded-web border border-line bg-paper px-3.5 text-small font-bold text-ink">
+                        <Phone aria-hidden size={16} />
+                        Call
+                      </a>
+                    </>
+                  ) : (
+                    <span className="text-meta text-ink-muted">No mobile on file</span>
+                  )}
+                </div>
+              ))}
+              {r.parents.length === 0 ? <p className="text-meta text-ink-muted">No parent on record.</p> : null}
+              <Link
+                href={`/admin/messages/family/${r.childId}`}
+                aria-label={`Open the chat with ${r.parents.length ? r.parents.map((p) => p.name).join(" and ") : r.title}`}
+                className="inline-flex min-h-12 items-center gap-1.5 self-start rounded-web border border-line bg-paper px-3.5 text-small font-bold text-ink"
+              >
+                <MessageSquare aria-hidden size={16} />
+                Chat in the app
+              </Link>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {rows.length > shown.length ? (
+        <Link href={q(tab, filter, "&all=1")} className="inline-flex min-h-12 items-center self-start text-small font-bold text-grass-text underline">
+          Show all {rows.length}
+        </Link>
+      ) : null}
+    </div>
+  );
+}

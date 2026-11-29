@@ -51,8 +51,12 @@ export const SEASON_START_SQL = `make_timestamptz(
  * means missing; fewer than 3 never does. Worked out once per query, not per child, so the overview, the Families
  * list and the child page share it and agree.
  */
-export const MISSED_LAST_3_IDS = `(
-  with checkins as materialized (
+/**
+ * The CTEs behind "missing lately" and Club health's "who's stopped coming": `counted` has one row per child and
+ * session that counts for them this season (see above), newest first by `recent` (1 = their latest), with whether
+ * they were checked in (`here`) and when it started.
+ */
+export const RECENT_SESSIONS_CTE = `checkins as materialized (
     -- every check-in at this season's finished, uncancelled sessions: read once (attendance is the big table)
     select ra.session_id, ra.player_id, rp.age_group, rs.starts_at, rs.age_groups
     from sessions rs
@@ -63,7 +67,7 @@ export const MISSED_LAST_3_IDS = `(
   registers as (select distinct session_id, age_group, starts_at, age_groups from checkins),
   squads as (select distinct session_id from session_squads),
   counted as (
-    select mp.id as player_id, mr.session_id, mine.player_id is not null as here,
+    select mp.id as player_id, mr.session_id, mr.starts_at, mine.player_id is not null as here,
       row_number() over (partition by mp.id order by mr.starts_at desc, mr.session_id) as recent
     from registers mr
     join players mp on mp.age_group = mr.age_group
@@ -73,7 +77,10 @@ export const MISSED_LAST_3_IDS = `(
              then exists (select 1 from session_squads pick where pick.session_id = mr.session_id and pick.player_id = mp.id)
              else mp.age_group = any (mr.age_groups) end)
       and (mp.joined_on <= (mr.starts_at at time zone 'Europe/London')::date or mine.player_id is not null)
-  )
+  )`;
+
+export const MISSED_LAST_3_IDS = `(
+  with ${RECENT_SESSIONS_CTE}
   select player_id from counted
   where recent <= 3
   group by player_id

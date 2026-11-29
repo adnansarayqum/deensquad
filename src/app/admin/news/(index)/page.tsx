@@ -5,7 +5,10 @@ import { UUID } from "@/lib/auth/tokens";
 import { NewsComposeForm } from "@/components/admin/NewsComposeForm";
 import { postNews } from "@/lib/admin/actions";
 import { audienceLabel, loadNewsList } from "@/lib/admin/data";
+import { healthRows, filterLabel, listDraft, loadHealth, readFilter, readTab, TAB_LABELS } from "@/lib/admin/health";
 import { loadNewsChildren } from "@/lib/admin/news";
+import { CHOSEN_MAX } from "@/lib/admin/news-audience";
+import { AGE_GROUPS } from "@/lib/domain";
 import { NewsAudience } from "@/components/admin/NewsAudience";
 import { NewsReplyOptions } from "@/components/admin/NewsReplyOptions";
 import { MediaPicker } from "@/components/media/MediaPicker";
@@ -28,11 +31,17 @@ export default async function AdminNewsPage({ searchParams }: PageProps<"/admin/
   // "Message who came" from a past session (the children checked in there), or "Message several families" from
   // Messages: one post to the families chosen, replies on, each reply a private conversation as before.
   const cameTo = typeof params.cameTo === "string" && UUID.test(params.cameTo) ? params.cameTo : "";
-  const toChildren = params.to === "children" || Boolean(cameTo);
+  // "Message these families" from a Club health list: its children chosen, and a message ready to check.
+  const fromList = typeof params.fromList === "string" ? params.fromList.split(":") : null;
+  const listTab = fromList ? readTab(fromList[0]) : null;
+  const listFilter = listTab ? readFilter(listTab, fromList?.[1]) : "";
+  const toChildren = params.to === "children" || Boolean(cameTo) || Boolean(listTab);
   const limited = isGroupCoach(user.staff);
   const myGroups = staffGroups(user.staff);
   const mine = coachLimit(user.staff);
-  const { news, children, sessions, came } = await asUser(user.id, async (tx) => ({
+  const listGroup = (mine ?? AGE_GROUPS).find((g) => g === fromList?.[2]) ?? null;
+  const { news, children, sessions, came, picked } = await asUser(user.id, async (tx) => ({
+    picked: listTab ? healthRows(await loadHealth(tx, listGroup ? [listGroup] : (mine ?? AGE_GROUPS)), listTab, listFilter) : null,
     news: await loadNewsList(tx, 50, mine),
     children: await loadNewsChildren(tx, mine),
     // Sessions in the next three weeks that "Ask who's coming" can be about (a group coach's own groups).
@@ -57,7 +66,11 @@ export default async function AdminNewsPage({ searchParams }: PageProps<"/admin/
   const now = new Date();
   // Only children this member of staff can message (their groups); anyone else checked in is left out.
   const listed = new Set(children.map((c) => c.id));
-  const cameIds = came ? came.ids.filter((id) => listed.has(id)) : [];
+  // A reading or notifications list is by family: one child per family is enough to reach its parents. An attendance
+  // or payments list is by child.
+  const pickedIds = picked ? [...new Set(picked.map((r) => r.childId))].filter((id) => listed.has(id)).slice(0, CHOSEN_MAX) : [];
+  const cameIds = picked ? pickedIds : came ? came.ids.filter((id) => listed.has(id)) : [];
+  const draft = listTab ? listDraft(listTab, listFilter) : null;
   // From a session's "Ask who's coming": the post starts written, ready to check and send.
   const asked = sessions.find((s) => s.id === comingTo);
   const askTitle = asked ? `Who's coming to ${asked.title.toLowerCase() === "training" ? "training" : asked.title} on ${shortDay(iso(asked.starts_at))}?` : undefined;
@@ -70,6 +83,13 @@ export default async function AdminNewsPage({ searchParams }: PageProps<"/admin/
       <div className="flex flex-col gap-4 lg:max-w-3xl">
         <FoldCard id="post-message" title="New announcement" open={news.length === 0 || Boolean(comingTo) || toChildren}>
           <NewsComposeForm action={postNews}>
+            {picked ? (
+              <Notice>
+                {pickedIds.length
+                  ? `Chosen from Club health (${TAB_LABELS[listTab!]}: ${filterLabel(listTab!, listFilter).toLowerCase()}): ${pickedIds.length === 1 ? "1 child's family" : `the families of ${pickedIds.length} children`}. Check the message, then add or take anyone out under "Who is it for?".`
+                  : `Nobody is on that Club health list now. Choose the children under "Who is it for?".`}
+              </Notice>
+            ) : null}
             {came ? (
               <Notice>
                 {cameIds.length
@@ -92,20 +112,20 @@ export default async function AdminNewsPage({ searchParams }: PageProps<"/admin/
                 <label htmlFor="title" className="field-label">
                   Headline
                 </label>
-                <input id="title" name="title" maxLength={120} className="field" placeholder="New away kit: sizes needed by Friday" defaultValue={askTitle} />
+                <input id="title" name="title" maxLength={120} className="field" placeholder="New away kit: sizes needed by Friday" defaultValue={askTitle ?? draft?.title} />
               </div>
             </div>
             <div>
               <label htmlFor="body" className="field-label">
                 Message
               </label>
-              <textarea id="body" name="body" rows={5} maxLength={4000} className="field" defaultValue={asked ? "Please tap Coming or Not coming for each of your children." : undefined} />
+              <textarea id="body" name="body" rows={5} maxLength={4000} className="field" defaultValue={asked ? "Please tap Coming or Not coming for each of your children." : draft?.body} />
               <div className="mt-2">
                 <WritingHelp bodyId="body" titleId="title" kind="news" ai={aiConfigured()} />
               </div>
             </div>
             <MediaPicker hint={PHOTO_CONSENT_HINT} />
-            <NewsAudience key={cameTo || (toChildren ? "children" : "all")} limited={limited} myGroups={myGroups} list={children} initial={cameIds} startOnChildren={toChildren} />
+            <NewsAudience key={cameTo || (params.fromList as string | undefined) || (toChildren ? "children" : "all")} limited={limited} myGroups={myGroups} list={children} initial={cameIds} startOnChildren={toChildren} />
             <NewsReplyOptions
               comingTo={comingTo}
               replies={toChildren}

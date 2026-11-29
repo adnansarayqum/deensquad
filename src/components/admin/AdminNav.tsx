@@ -3,13 +3,14 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, ClipboardCheck, ClipboardList, FileText, House, Inbox, Megaphone, MoreHorizontal, HeartHandshake, PartyPopper, ShoppingBag, Star, UserCog, Users } from "lucide-react";
+import { Activity, CalendarDays, ClipboardCheck, ClipboardList, FileText, House, Inbox, Megaphone, MoreHorizontal, HeartHandshake, PartyPopper, ShoppingBag, Star, UserCog, Users } from "lucide-react";
 import { ICON_STROKE } from "@/components/ui";
 
 /** Every staff page, in the order the club works through them. Coaches don't see the admin-only ones. */
 export const STAFF_NAV = [
   { href: "/admin", label: "Overview", exact: true, tab: true, icon: House, section: "Today", also: ["/admin/assistant", "/admin/app-use"] },
   { href: "/coach", label: "Register", exact: true, tab: true, icon: ClipboardCheck, section: "Today" },
+  { href: "/admin/health", label: "Club health", icon: Activity, hint: "Who's reading, coming and paying", section: "Today" },
   { href: "/admin/families", label: "Families", tab: true, icon: Users, section: "Families and messages" },
   { href: "/admin/messages", label: "Inbox", tab: true, icon: Inbox, section: "Families and messages" },
   { href: "/admin/news", label: "Announcements", icon: Megaphone, hint: "Posts to many families", section: "Families and messages" },

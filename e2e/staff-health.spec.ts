@@ -1,0 +1,61 @@
+import { existsSync } from "node:fs";
+import { devices, expect, test } from "@playwright/test";
+import { ADMIN_STATE, COACH_STATE, newContext } from "./helpers";
+
+// Club health (src/lib/admin/health.ts): every number opens the names behind it, each with a way to contact them, and
+// "Message these families" opens a post with them chosen. Reads only; posts nothing. Runs after parent-app.spec.ts
+// (its saved admin and coach sign-ins).
+
+const PHONE = { ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, baseURL: "http://localhost:3100" };
+
+test("an admin goes from a Club health number to the names, a chat and a message to them all", async ({ browser }) => {
+  test.skip(!existsSync(ADMIN_STATE), "run with parent-app.spec.ts: needs its saved admin sign-in");
+  const admin = await newContext(browser, { ...PHONE, storageState: ADMIN_STATE });
+  const page = await admin.newPage();
+  await page.goto("/admin");
+  await page.getByRole("link", { name: "Club health" }).first().click();
+  await expect(page.getByRole("heading", { name: "Club health" })).toBeVisible();
+  for (const title of ["Are families reading?", "Can a notification reach them?", "Who's stopped coming?", "How is everyone paying?"]) {
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
+
+  // A number is a link named with its count; the list it opens has that many rows (or its first 60).
+  const stat = page.getByRole("link", { name: /^\d+ not on the app: see who$/ });
+  const n = Number((await stat.getAttribute("aria-label"))!.split(" ")[0]);
+  await stat.click();
+  await expect(page).toHaveURL(/tab=notifications&f=notin/);
+  await expect(page.getByRole("heading", { level: 2 })).toContainText(`${n} ${n === 1 ? "family has" : "families have"} never signed in`);
+  await expect(page.getByRole("link", { name: /^Open the chat with / })).toHaveCount(Math.min(n, 60));
+  await expect(page.getByRole("link", { name: /^WhatsApp / }).first()).toHaveAttribute("href", /^https:\/\/wa\.me\/44\d+$/);
+  await page.screenshot({ path: "e2e/.results/screens/club-health-list.png" });
+
+  // The other lists are a tap away, and a list can be messaged as one post with its families chosen.
+  await page.getByRole("link", { name: "Payments" }).click();
+  await expect(page).toHaveURL(/tab=payments/);
+  await page.getByRole("link", { name: /^No plan \d+$/ }).click();
+  await expect(page).toHaveURL(/tab=payments&f=none/);
+  const message = page.getByRole("link", { name: /^Message (this family|these \d+ families)$/ });
+  await message.click();
+  await expect(page).toHaveURL(/fromList=payments%3Anone/);
+  await expect(page.getByText(/Chosen from Club health \(Payments: no plan\)/)).toBeVisible();
+  await expect(page.getByLabel("Headline")).toHaveValue("Choosing how to pay");
+  await expect(page.getByText(/^\d+ chosen$/)).not.toHaveText("0 chosen");
+
+  // The spreadsheet has a line per parent.
+  const sheet = await page.request.get("/api/admin/health?tab=notifications&f=notin");
+  expect(sheet.status()).toBe(200);
+  expect((await sheet.text()).split("\n")[0]).toContain("Mobile");
+  await admin.close();
+});
+
+test("a coach sees Club health for their groups but can't download the list", async ({ browser }) => {
+  test.skip(!existsSync(COACH_STATE), "run with parent-app.spec.ts: needs its saved coach sign-in");
+  const coach = await newContext(browser, { ...PHONE, storageState: COACH_STATE });
+  const page = await coach.newPage();
+  await page.goto("/admin/health/parents?tab=attendance&f=4");
+  await expect(page.getByRole("heading", { name: "Behind the numbers" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download this list as a spreadsheet" })).toHaveCount(0);
+  expect((await page.request.get("/api/admin/health?tab=attendance&f=4")).status()).toBe(403);
+  await coach.close();
+});
