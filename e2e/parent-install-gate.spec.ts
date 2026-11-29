@@ -96,7 +96,8 @@ test("an iPhone parent in Safari gets the steps; Not now twice, then only Contin
   // The page behind doesn't scroll, and neither it nor the tab bar can be reached, while the gate is up.
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe("hidden");
   const tabs = page.locator('nav[aria-label="Main"]');
-  await expect(tabs).toHaveAttribute("inert", "");
+  // The bar floats inside a wrapper, which is what the gate marks; inert covers what's inside.
+  await expect.poll(() => tabs.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);
   await expect(page.locator("main").first()).toHaveAttribute("inert", "");
   const notNow = gate.getByRole("button", { name: "Not now" });
   expect((await notNow.boundingBox())!.height).toBeGreaterThanOrEqual(48);
