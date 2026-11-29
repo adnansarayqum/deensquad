@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Flame, Lock, Star } from "lucide-react";
@@ -6,6 +7,7 @@ import { Card, Pill, TITLE } from "@/components/ui";
 import { BADGE_RULES, REWARD_POINTS, groupPlural, type PaymentState } from "@/lib/domain";
 import { getPlayerPage } from "@/lib/parent/load";
 import { RememberChild } from "@/components/RememberChild";
+import { FoilCard } from "@/components/FoilCard";
 import { SpotlightShare } from "@/components/SpotlightShare";
 import { staffNameForParents } from "@/lib/greeting";
 import { weekWords } from "@/lib/spotlight/data";
@@ -134,6 +136,7 @@ export default async function PlayerPage({ searchParams }: PageProps<"/player">)
                 {groupPlural(spotlights[0].ageGroup)}, {weekWords(spotlights[0].week)}
               </span>
             </div>
+            <FoilCard>
             {/* eslint-disable-next-line @next/next/no-img-element -- drawn by the app for this family, not a static asset */}
             <img
               src={`/api/spotlight/${spotlights[0].id}/card`}
@@ -141,8 +144,9 @@ export default async function PlayerPage({ searchParams }: PageProps<"/player">)
               width={1080}
               height={1350}
               loading="lazy"
-              className="h-auto w-full rounded-web"
+              className="block h-auto w-full"
             />
+            </FoilCard>
             <SpotlightShare id={spotlights[0].id} firstName={child.firstName} />
             {spotlights.length > 1 ? (
               <p className="text-small text-ink-muted">
@@ -325,12 +329,26 @@ function DetailRow({ href, title, hint, pill }: { href: string; title: string; h
   );
 }
 
-/** One figure in the player card's season strip. Points and stars are gold once there's something. */
+/**
+ * One figure in the player card's season strip. Points and stars are gold once there's something. A whole number
+ * counts up once as the card appears (`.count-up`): the drawn figure is decoration, the real one is read out.
+ */
 function SeasonStat({ label, value, gold = false }: { label: string; value: string; gold?: boolean }) {
+  const [, whole, rest] = /^(\d+)(.*)$/.exec(value) ?? [];
   return (
     <div className="flex min-w-0 flex-col-reverse items-center px-1 py-2.5">
       <dt className="max-w-full truncate text-meta font-bold text-on-pitch-muted">{label}</dt>
-      <dd className={`font-display text-title leading-none tabular-nums ${gold && value !== "0" ? "text-floodlight" : "text-on-pitch"}`}>{value}</dd>
+      <dd className={`font-display text-title leading-none tabular-nums ${gold && value !== "0" ? "text-floodlight" : "text-on-pitch"}`}>
+        {whole && Number(whole) > 0 ? (
+          <>
+            <span className="sr-only">{value}</span>
+            <span aria-hidden className="count-up" style={{ "--to": Number(whole) } as CSSProperties} />
+            <span aria-hidden>{rest}</span>
+          </>
+        ) : (
+          value
+        )}
+      </dd>
     </div>
   );
 }

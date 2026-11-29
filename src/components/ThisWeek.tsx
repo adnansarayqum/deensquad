@@ -7,6 +7,7 @@ import { AvailabilityPicker } from "./AvailabilityPicker";
 import { CheckedIn } from "./CheckedIn";
 import { Directions } from "./Directions";
 import { EmptyState } from "./EmptyState";
+import { StartsIn } from "./StartsIn";
 import { Card, Pill } from "./ui";
 import { clock, dayHeading, shortDay, whenWords } from "@/lib/dates";
 import { groupPlural, type Session } from "@/lib/domain";
@@ -72,22 +73,18 @@ export function ThisWeek({
       ))}
 
       {sessions.map((s) => (
-        <SessionPart key={s.id} session={s} rows={week.filter((w) => w.session?.id === s.id)} family={family} now={now} />
+        <SessionPart
+          key={s.id}
+          session={s}
+          rows={week.filter((w) => w.session?.id === s.id)}
+          family={family}
+          now={now}
+          today={today.some((t) => t.session.id === s.id)}
+          // The QR codes are one tap away on a session day: on the first of today's sessions, once.
+          qrLabel={today[0]?.session.id === s.id ? qrLabel : null}
+        />
       ))}
       {sessions.length === 0 ? <EmptyState>No sessions coming up yet. They&apos;ll show here as soon as the club adds them.</EmptyState> : null}
-
-      {today.length ? (
-        <div className="border-t border-line px-4 py-3">
-        <Link
-          href="/pass?from=/news"
-          aria-label={`${qrLabel}: ${today[0].session.title} today`}
-          className="flex min-h-12 items-center justify-center gap-2 rounded-web bg-floodlight px-4 text-body font-bold text-on-gold transition-transform active:scale-[0.99]"
-        >
-          <QrCode aria-hidden size={20} />
-          {qrLabel}
-        </Link>
-        </div>
-      ) : null}
 
       {sponsor}
 
@@ -124,7 +121,21 @@ export function kitItems(kit: string): string[] {
     .slice(0, 8);
 }
 
-function SessionPart({ session, rows, family, now }: { session: Session; rows: ChildWeek[]; family: Family; now: Date }) {
+function SessionPart({
+  session,
+  rows,
+  family,
+  now,
+  today,
+  qrLabel,
+}: {
+  session: Session;
+  rows: ChildWeek[];
+  family: Family;
+  now: Date;
+  today: boolean;
+  qrLabel: string | null;
+}) {
   const open = rows.filter((w) => !w.checkedInAt);
   const notYetComing = open.filter((w) => w.answer !== "coming").map((w) => w.child);
   const start = new Date(session.startsAt);
@@ -172,6 +183,59 @@ function SessionPart({ session, rows, family, now }: { session: Session; rows: C
         </div>
       </div>
   );
+  // A session day (29 Nov 2026): the session is a dark pitch card that stays on screen whatever is folded, with a
+  // countdown to the start and the QR codes on it. The answers fold under it as on any other day.
+  const hero = today ? (
+    <div className="relative mx-3 mb-3 overflow-hidden rounded-app bg-pitch-deep text-on-pitch shadow-card">
+      <div aria-hidden className="stripes-v absolute inset-x-0 top-0 h-[124px] opacity-70" />
+      <div className="relative flex flex-col gap-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex min-w-0 items-center gap-2.5 text-body font-bold text-floodlight">
+            <span aria-hidden className="live-dot ml-1" />
+            <span className="truncate">{session.title} today</span>
+          </h3>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-pill bg-on-pitch/15 px-2.5 py-1 text-meta font-bold">
+            <Check aria-hidden size={16} strokeWidth={3} />
+            Going ahead
+          </span>
+        </div>
+        <StartsIn startsAt={session.startsAt} endsAt={session.endsAt} startClock={clock(session.startsAt)} endClock={clock(session.endsAt)} />
+        <div className="flex items-center justify-between gap-3">
+          <p className="flex min-w-0 flex-col text-small leading-[22px]">
+            <span className="text-body font-bold tabular-nums">
+              {clock(session.startsAt)}–{clock(session.endsAt)}
+              {session.arriveBy ? ` · arrive by ${session.arriveBy}` : ""}
+            </span>
+            <span className="text-on-pitch-muted">{session.venue}</span>
+          </p>
+          <Directions venue={session.venue} onPitch />
+        </div>
+        {session.kit ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 pr-0.5 text-meta font-bold text-on-pitch-muted">
+              <Shirt aria-hidden size={16} />
+              Bring
+            </span>
+            {kitItems(session.kit).map((k) => (
+              <span key={k} className="inline-flex min-h-7 items-center rounded-pill bg-on-pitch/15 px-2.5 text-small font-medium">
+                {k}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {qrLabel ? (
+          <Link
+            href="/pass?from=/news"
+            aria-label={`${qrLabel}: ${session.title} today`}
+            className="flex min-h-12 items-center justify-center gap-2 rounded-web bg-floodlight px-4 text-body font-bold text-on-gold transition-transform active:scale-[0.99]"
+          >
+            <QrCode aria-hidden size={20} />
+            {qrLabel}
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
   const list = (
     <>
       <ul className="flex flex-col divide-y divide-line border-t border-line">
@@ -214,7 +278,8 @@ function SessionPart({ session, rows, family, now }: { session: Session; rows: C
   );
   const label = `${dayHeading(session.startsAt, now)}, ${session.title}`;
   return (
-    <section aria-label={label} className="border-t border-line">
+    <section aria-label={label} className={today ? "" : "border-t border-line"}>
+      {hero}
       <WeekFold
         settled={settled}
         summary={
@@ -244,7 +309,7 @@ function SessionPart({ session, rows, family, now }: { session: Session; rows: C
           </>
         }
       >
-        {details}
+        {today ? null : details}
         {list}
       </WeekFold>
     </section>

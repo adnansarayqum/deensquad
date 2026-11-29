@@ -1,3 +1,4 @@
+import { SetUpMoment } from "@/components/SetUpMoment";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Camera, Check, ChevronRight, CreditCard, FileSignature, HeartPulse, IdCard, Phone, QrCode } from "lucide-react";
@@ -59,9 +60,9 @@ export default async function ChecklistPage() {
                 {done} / {total}
               </span>
             </div>
-            {remaining === 0 ? (
-              <p className="text-small text-grass-text font-bold">All done. {single ? `${who} is` : "Everyone is"} fully set up.</p>
-            ) : null}
+            <SetUpMoment done={remaining === 0}>
+              <p className="text-small font-bold text-ink">All done. {single ? `${who} is` : "Everyone is"} fully set up.</p>
+            </SetUpMoment>
           </>
         ) : null}
       </AppHeader>

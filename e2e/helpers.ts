@@ -80,6 +80,9 @@ export async function newContext(browser: Browser, options?: BrowserContextOptio
  */
 export async function unfold(page: Page, id: string) {
   const toggle = page.locator(`label[for="${id}"]`);
+  // The page may still be showing its loading screen (staff pages have had one since 27 Nov 2026): wait for the
+  // card itself, or a check made too early finds nothing to open and the form stays folded.
+  await toggle.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
   if ((await toggle.isVisible()) && !(await page.locator(`#${id}`).isChecked())) await toggle.click();
 }
 

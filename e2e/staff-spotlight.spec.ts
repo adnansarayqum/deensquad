@@ -36,6 +36,12 @@ test("an admin makes Adam Player of the week; his parent gets the card to share;
   await expect(parent.getByRole("heading", { name: "Player of the week" })).toBeVisible();
   await expect(parent.getByRole("img", { name: /Player of the week card: Adam, U10s, week of .*Kept going all session/ })).toBeVisible();
   await expect(parent.getByRole("button", { name: "Share Adam's Player of the week card" })).toBeVisible();
+  // The foil over the card: a finger across it tilts it and moves the sheen.
+  const foil = parent.locator(".foil");
+  await foil.scrollIntoViewIfNeeded();
+  await foil.hover({ position: { x: 90, y: 120 } });
+  await expect(foil).toHaveAttribute("data-live", "1");
+  await parent.screenshot({ path: "e2e/.results/screens/player-of-the-week-foil.png" });
   const saved = await parent.request.get(`${cardPath}?download=1`);
   expect(saved.headers()["content-disposition"]).toMatch(/^attachment; filename="player-of-the-week-\d{4}-\d\d-\d\d\.png"$/);
   await family.close();
