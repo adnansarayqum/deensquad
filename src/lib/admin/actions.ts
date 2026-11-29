@@ -37,6 +37,7 @@ import { parseQuickAnswers } from "../messages/quick-answers";
 import { attachOrThrow, formMedia, withMediaProblem } from "../media/attach";
 import type { Queryable } from "../db/types";
 import { isPaymentState } from "../payments/states";
+import { parseAim, setAttendanceAim } from "../settings";
 
 // Club admin Server Actions. Each checks the role first, then writes as that person,
 // so row level security still applies (staff manage the club; only admins manage staff).
@@ -358,11 +359,14 @@ export async function postNews(_prev: FormState, formData: FormData): Promise<Fo
     // The group ticks belong to "Only these groups" (hidden under this choice), so they're ignored here. The children
     // are checked and the message written in one transaction, so a child removed meanwhile can't fail the insert.
     const ids = formData.getAll("player").filter((v): v is string => typeof v === "string" && UUID.test(v));
+    // Made from a Club health list: the list's key rides along, so the overview can say what happened after.
+    const listRaw = formData.get("fromList");
+    const fromList = typeof listRaw === "string" && /^[a-z]{1,20}:[a-z0-9]{1,10}(:[A-Za-z0-9]{1,10})?$/.test(listRaw) ? listRaw : null;
     const result = await withMediaProblem(() =>
       asUser(user.id, async (tx) => {
         const checked = await checkChosenChildren(tx, ids, coachLimit(user.staff));
         if ("error" in checked) return checked;
-        const newsId = await insertNews(tx, { topic: topic as string, title, body, audience: checked.groups, requiresAck, postedBy: user.staff.id, squadSession: null, children: ids, allowReplies, quickAnswers, comingTo });
+        const newsId = await insertNews(tx, { topic: topic as string, title, body, audience: checked.groups, requiresAck, postedBy: user.staff.id, squadSession: null, children: ids, allowReplies, quickAnswers, comingTo, fromList });
         await attach(tx, newsId);
         return { id: newsId };
       }),
@@ -788,4 +792,15 @@ export async function removeStaff(formData: FormData): Promise<void> {
   if (!staff || staff === user.staff.id || formData.get("confirm") !== "yes") return;
   await asUser(user.id, (tx) => removeStaffMember(tx, staff));
   refresh();
+}
+
+// Attendance aim ----------------------------------------------------------------
+
+/** The attendance page: the share of children the club aims to have at each session (admins). */
+export async function saveAttendanceAim(formData: FormData): Promise<void> {
+  const user = await requireAdmin();
+  const aim = parseAim(formData.get("aim"));
+  if (!aim) redirect("/admin/health/attendance?aim=invalid#aim");
+  await asUser(user.id, (tx) => setAttendanceAim(tx, aim, user.staff.id));
+  redirect("/admin/health/attendance?aim=saved#aim");
 }

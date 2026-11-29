@@ -215,3 +215,22 @@ export function endLabels(series: ChartSeries[], height: number, gap: number): E
   for (let i = 0; i < ends.length; i++) ends[i].top = Math.max(ends[i].top, i === 0 ? half : ends[i - 1].top + gap);
   return ends;
 }
+
+/** The latest session with a register, and how it compares with the one before (null before any register). */
+export type LastSession = { id: string; startsAt: string; pct: number; checkedIn: number; expected: number; change: number | null };
+export function lastSession(d: Dashboard): LastSession | null {
+  const last = d.attendance.sessions.at(-1);
+  if (!last) return null;
+  const before = d.attendance.sessions.at(-2);
+  return { id: last.id, startsAt: last.startsAt, pct: last.pct, checkedIn: last.checkedIn, expected: last.expected, change: before ? last.pct - before.pct : null };
+}
+
+/** "Down 15 points", "Up 4 points", "Same as last time"; null with nothing to compare. */
+export function changeWords(change: number | null): string | null {
+  if (change === null) return null;
+  if (change === 0) return "Same as last time";
+  return `${change < 0 ? "Down" : "Up"} ${Math.abs(change)} ${Math.abs(change) === 1 ? "point" : "points"}`;
+}
+
+/** Needs-you rows the overview's four tiles already answer: left out of its jobs list so nothing is said twice. */
+export const ON_TILES = ["missing3", "notifoff", "overdue", "missing"] as const;

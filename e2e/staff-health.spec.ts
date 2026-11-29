@@ -39,6 +39,8 @@ test("an admin goes from a Club health number to the names, a chat and a message
   await message.click();
   await expect(page).toHaveURL(/fromList=payments%3Anone/);
   await expect(page.getByText(/Chosen from Club health \(Payments: no plan\)/)).toBeVisible();
+  // The list rides along with the post, so the overview can say what happened after it was sent.
+  await expect(page.locator('input[name="fromList"]')).toHaveValue("payments:none");
   await expect(page.getByLabel("Headline")).toHaveValue("Choosing how to pay");
   await expect(page.getByText(/^\d+ chosen$/)).not.toHaveText("0 chosen");
 

@@ -1,16 +1,24 @@
 import { lastHeartbeat, staleHeartbeat } from "@/lib/cron-heartbeat";
-import { ChartColumn, Download, MessageCircleQuestion } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import { ChartColumn, ChevronRight, Download, HeartPulse, MessageCircle, MessageCircleQuestion, MessageSquare, Phone, TrendingDown, TrendingUp } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Notice, PageHeader, Section, SubLabel } from "@/components/admin/bits";
-import { AttendanceChart, Bar, BarLink, HBarList, NeedLink, Sparkline, StackedBar, StatTile } from "@/components/admin/charts";
-import { CHANNELS, loadDashboard, type Channel, type Dashboard } from "@/lib/admin/dashboard";
+import { Notice, PageHeader, Section } from "@/components/admin/bits";
+import { Bar, NeedLink } from "@/components/admin/charts";
+import { loadDashboard, type Dashboard } from "@/lib/admin/dashboard";
+import { followUpWords, loadFollowUp, type FollowUp } from "@/lib/admin/follow-up";
+import { countHealth, healthRows, loadHealth, type HealthCounts, type HealthRow } from "@/lib/admin/health";
+import { loadToday, type Today } from "@/lib/admin/today";
 import { closeDataRequest } from "@/lib/admin/actions";
 import { TODO_NEEDS } from "@/lib/admin/needs";
-import { attendanceChart, needsYou, nextSessionSummary, sharedStart, type NextSessionSummary } from "@/lib/admin/overview";
+import { ON_TILES, changeWords, lastSession, needsYou, nextSessionSummary, type NextSessionSummary } from "@/lib/admin/overview";
 import { coachLimit, requireStaff } from "@/lib/auth/session";
 import { asUser, isDemo } from "@/lib/db";
 import { clock, shortDay } from "@/lib/dates";
+import { AGE_GROUPS } from "@/lib/domain";
+import { reminderWhen } from "@/lib/reminders/attendance";
+import { attendanceAim, attendanceReminderSetting, poundsText } from "@/lib/settings";
+import { dialable } from "@/lib/validate";
 import { greetingName } from "@/lib/greeting";
 import { aiConfigured } from "@/lib/ai/claude";
 import { emailConfigured } from "@/lib/email/send";
@@ -21,22 +29,14 @@ export const metadata: Metadata = { title: "Overview" };
 
 const dayMonth = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" }).format(new Date(iso));
 
-/** "Needs you" shows this many rows; the rest are a tap away on Families. */
-const NEEDS_SHOWN = 5;
+/** "Jobs to tidy up" shows this many needs-you rows (and every unfinished To-do step); the rest are a tap away on Families. */
+const JOBS_SHOWN = 5;
 
 const TODO_LABEL: Record<(typeof TODO_NEEDS)[number], string> = {
   contacts: "no emergency contact",
   payment: "no payment plan",
   contract: "contract not signed",
   consent: "no photo answer",
-};
-
-const CHANNEL_LABEL: Record<Channel, [string, string]> = {
-  app: ["app notification", "app notifications"],
-  email: ["email", "emails"],
-  sms: ["text", "texts"],
-  whatsapp: ["WhatsApp", "WhatsApps"],
-  gate: ["flag at the gate", "flags at the gate"],
 };
 
 const cronWhen = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Europe/London" });
@@ -46,32 +46,24 @@ export default async function AdminHome() {
   const isAdmin = user.staff.role === "admin";
   const limit = coachLimit(user.staff);
   const now = new Date();
-  const d = await asUser(user.id, (tx) => loadDashboard(tx, { now, limit, withShop: isAdmin, withRequests: isAdmin }));
+  const groups = limit ?? AGE_GROUPS;
+  const { d, facts, followUp, today, aim, reminder } = await asUser(user.id, async (tx) => ({
+    d: await loadDashboard(tx, { now, limit, withShop: isAdmin, withRequests: isAdmin }),
+    facts: await loadHealth(tx, groups),
+    followUp: await loadFollowUp(tx, "attendance:3plus", limit),
+    today: await loadToday(tx, groups),
+    aim: await attendanceAim(tx),
+    reminder: await attendanceReminderSetting(tx),
+  }));
+  const counts = countHealth(facts);
+  const drifting = healthRows(facts, "attendance", "3plus");
   const cronStale = isAdmin && process.env.CRON_SECRET ? staleHeartbeat(await asUser(user.id, (tx) => lastHeartbeat(tx)), now) : null;
   const empty = d.players === 0;
   const next = nextSessionSummary(d, now);
 
   return (
     <>
-      <PageHeader title={`Assalamu alaikum, ${greetingName(user.staff.displayName)}`} subtitle={next ? `${next.day}: ${next.coming} of ${next.squad} ${next.squad === 1 ? "child" : "children"} coming` : undefined}
-        actions={
-          <>
-            <Link href="/admin/health" className="btn-chunky btn-paper">
-              Club health
-            </Link>
-            <Link href="/admin/app-use" className="btn-chunky btn-paper">
-              <ChartColumn aria-hidden size={20} />
-              App use
-            </Link>
-            {isAdmin && aiConfigured() ? (
-              <Link href="/admin/assistant" className="btn-chunky btn-paper">
-                <MessageCircleQuestion aria-hidden size={20} />
-                Ask the assistant
-              </Link>
-            ) : null}
-          </>
-        }
-      />
+      <PageHeader title={`Assalamu alaikum, ${greetingName(user.staff.displayName)}`} />
 
       {isAdmin && !emailConfigured() && process.env.NODE_ENV === "production" && !isDemo() ? (
         <Notice tone="action">
@@ -119,21 +111,41 @@ export default async function AdminHome() {
         )
       ) : (
         <>
-          {/* Row 1: the four headline tiles. Row 2: Needs you beside the attendance chart (equal heights while the
-              chart has data; with none, the chart card stays short). Row 3: three equal cards. Row 4: the shop. */}
-          <Tiles d={d} next={next} />
-          <div className={`grid grid-cols-1 gap-4 lg:grid-cols-3 ${d.attendance.sessions.length ? "lg:items-stretch" : "lg:items-start"}`}>
-            <NeedsYou d={d} now={now} canInvite={isAdmin} />
-            <AttendanceSection d={d} />
-          </div>
+          {/* One screen answers four questions (coming, drifting, reachable, paying), names the families to call
+              first and says where the next session stands; everything else is small, underneath (29 Nov 2026). */}
+          {today ? <TodayCard today={today} /> : null}
+          <Tiles d={d} counts={counts} aim={aim} />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start">
-            <NextSessionSection d={d} />
-            <FamiliesSection d={d} />
+            <CallFirst rows={drifting} followUp={followUp} />
+            <div className="flex flex-col gap-4">
+              {next && !today ? <NextLine next={next} asks={reminder.enabled ? reminderWhen(reminder) : null} /> : null}
+              <ClubSize d={d} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+            <Jobs d={d} now={now} canInvite={isAdmin} />
             <NewsSection d={d} />
           </div>
           {d.shop && (d.shop.orders > 0 || d.shop.seasonPence > 0) ? <ShopSection shop={d.shop} /> : null}
         </>
       )}
+
+      <nav aria-label="More to look at" className="grid grid-cols-1 gap-2 min-[340px]:grid-cols-2 lg:flex lg:flex-wrap">
+        <Link href="/admin/health" className="btn-chunky btn-paper">
+          <HeartPulse aria-hidden size={20} />
+          Club health
+        </Link>
+        <Link href="/admin/app-use" className="btn-chunky btn-paper">
+          <ChartColumn aria-hidden size={20} />
+          App use
+        </Link>
+        {isAdmin && aiConfigured() ? (
+          <Link href="/admin/assistant" className="btn-chunky btn-paper">
+            <MessageCircleQuestion aria-hidden size={20} />
+            Ask the assistant
+          </Link>
+        ) : null}
+      </nav>
 
       {isAdmin ? (
         <details className="rounded-app border border-line bg-paper px-4">
@@ -200,18 +212,291 @@ function DeletionRequests({ requests }: { requests: NonNullable<Dashboard["delet
   );
 }
 
-function NeedsYou({ d, now, canInvite }: { d: Dashboard; now: Date; canInvite: boolean }) {
-  const rows = needsYou(d, now, { canInvite });
-  const hidden = rows.length - NEEDS_SHOWN;
+const CHIP = { bad: "bg-orange-tint text-kit-orange", ok: "bg-grass-tint text-grass-text", flat: "bg-fill text-ink" } as const;
+
+function Chip({ tone, children }: { tone: keyof typeof CHIP; children: ReactNode }) {
+  return <span className={`inline-flex items-center gap-1 self-start rounded-pill px-2.5 py-0.5 text-meta font-bold ${CHIP[tone]}`}>{children}</span>;
+}
+
+/** A whole number that counts up as the tile appears (decoration: the link's name carries the real figure). */
+function Figure({ n, suffix = "" }: { n: number; suffix?: string }) {
   return (
-    <section aria-labelledby="needs-you" className="flex flex-col gap-1 rounded-app border border-line bg-paper p-4 pt-2 lg:col-span-1">
+    <span aria-hidden className="font-display text-[44px] leading-none tabular-nums">
+      <span className="count-up" style={{ "--to": n } as CSSProperties} />
+      {suffix}
+    </span>
+  );
+}
+
+/** A slim bar with the club's aim marked on it. */
+function AimBar({ pct, aim }: { pct: number; aim?: number }) {
+  return (
+    <span aria-hidden className="relative block h-2 w-full rounded-pill bg-line">
+      <span className={`absolute inset-y-0 left-0 rounded-pill ${aim !== undefined && pct < aim ? "bg-kit-orange" : "bg-grass"}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+      {aim !== undefined ? <span className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: `${aim}%` }} /> : null}
+    </span>
+  );
+}
+
+function Tile({ href, name, question, unit, figure, chip, children }: { href: string; name: string; question: string; unit: string; figure: ReactNode; chip?: ReactNode; children?: ReactNode }) {
+  return (
+    <Link href={href} aria-label={name} className="flex min-h-[156px] w-full min-w-0 flex-col gap-1.5 rounded-app border border-line bg-paper p-3 hover:bg-cream">
+      <span className="text-meta font-bold text-ink-muted">{question}</span>
+      {figure}
+      <span className="text-meta text-ink-muted">{unit}</span>
+      {chip}
+      <span className="mt-auto block pt-1">{children}</span>
+    </Link>
+  );
+}
+
+/**
+ * The four questions an owner asks, each one number with something to judge it by, and each opening the names:
+ * are children coming (last session against the aim and the session before), is anyone drifting (missed 3 in a row),
+ * can a notification reach parents, and does every child have a way to pay.
+ */
+function Tiles({ d, counts, aim }: { d: Dashboard; counts: HealthCounts; aim: number }) {
+  const last = lastSession(d);
+  const change = changeWords(last?.change ?? null);
+  const away = counts.attendance["3plus"];
+  const f = d.families;
+  const off = Math.max(0, f.signedIn - f.notificationsOn);
+  const notIn = f.parents - f.signedIn;
+  const p = d.payments;
+  const paying = p.active + p.self_reported + p.pay_as_you_go;
+  const oneIn = away > 0 ? Math.round(counts.children / away) : 0;
+  return (
+    <ul aria-label="At a glance" className="grid grid-cols-1 gap-3 min-[300px]:grid-cols-2 lg:grid-cols-4">
+      <li className="flex">
+        <Tile
+          href="/admin/health/attendance"
+          question="Are children coming?"
+          name={last ? `Are children coming? ${last.pct}% came ${shortDay(last.startsAt)}${change ? `, ${change.toLowerCase()} on the session before` : ""}. The aim is ${aim}%. See the trend` : "Are children coming? No register taken yet"}
+          figure={last ? <Figure n={last.pct} suffix="%" /> : <span className="font-display text-[44px] leading-none">–</span>}
+          unit={last ? `came ${shortDay(last.startsAt)}` : "no register yet"}
+          chip={
+            last && change ? (
+              <Chip tone={last.change! < 0 ? "bad" : last.change! > 0 ? "ok" : "flat"}>
+                {last.change! < 0 ? <TrendingDown aria-hidden size={16} /> : last.change! > 0 ? <TrendingUp aria-hidden size={16} /> : null}
+                {change}
+              </Chip>
+            ) : undefined
+          }
+        >
+          {last ? (
+            <>
+              <AimBar pct={last.pct} aim={aim} />
+              <span className="mt-1 block text-meta text-ink-muted">Aim {aim}%</span>
+            </>
+          ) : null}
+        </Tile>
+      </li>
+      <li className="flex">
+        <Tile
+          href="/admin/health/parents?tab=attendance&f=3plus"
+          question="Is anyone drifting away?"
+          name={`Is anyone drifting away? ${away} ${away === 1 ? "child has" : "children have"} missed 3 sessions in a row. See who`}
+          figure={<Figure n={away} />}
+          unit={away === 1 ? "child missed 3 in a row" : "children missed 3 in a row"}
+          chip={away === 0 ? <Chip tone="ok">Nobody</Chip> : <Chip tone="bad">{oneIn >= 2 ? `1 in ${oneIn} children` : `of ${counts.children} children`}</Chip>}
+        >
+          <span className="text-meta font-bold text-grass-text">See who</span>
+        </Tile>
+      </li>
+      <li className="flex">
+        <Tile
+          href={off > 0 || notIn === 0 ? "/admin/notifications?show=off" : "/admin/notifications?show=not-in"}
+          question="Can we reach parents?"
+          name={`Can we reach parents? ${f.notificationsOn} of ${f.parents} parents get notifications, ${off} have them off, ${notIn} not on the app. See who`}
+          figure={<Figure n={f.notificationsOn} />}
+          unit={`of ${f.parents} get notifications`}
+          chip={off + notIn === 0 ? <Chip tone="ok">Everyone</Chip> : <Chip tone="flat">{off + notIn} not reached</Chip>}
+        >
+          <AimBar pct={f.parents ? (f.notificationsOn / f.parents) * 100 : 0} />
+        </Tile>
+      </li>
+      <li className="flex">
+        <Tile
+          href={`/admin/health/parents?tab=payments&f=${p.overdue > 0 ? "overdue" : p.missing > 0 ? "none" : "monthly"}`}
+          question="Is everyone paying?"
+          name={`Is everyone paying? ${paying} of ${d.players} children have a way to pay, ${p.overdue} overdue, ${p.missing} with no plan. See who`}
+          figure={<Figure n={paying} />}
+          unit={`of ${d.players} have a way to pay`}
+          chip={p.overdue > 0 ? <Chip tone="bad">{p.overdue} overdue</Chip> : p.missing > 0 ? <Chip tone="bad">{p.missing} no plan</Chip> : <Chip tone="ok">All set</Chip>}
+        >
+          <AimBar pct={d.players ? (paying / d.players) * 100 : 0} />
+        </Tile>
+      </li>
+    </ul>
+  );
+}
+
+const ROUND = "grid h-12 w-12 shrink-0 place-items-center rounded-pill border border-line bg-paper text-ink hover:bg-cream";
+
+/**
+ * The children most likely to be leaving (missed 3 or more in a row, longest first), three by name with a parent one
+ * tap away, what happened after the last message to the list, and one button to message them all.
+ */
+function CallFirst({ rows, followUp }: { rows: HealthRow[]; followUp: FollowUp | null }) {
+  const families = new Set(rows.map((r) => r.parents.map((p) => p.id).sort().join("|") || r.key)).size;
+  return (
+    <Section title="Call these families first" className="lg:col-span-2" aside={rows.length > 3 ? <Link href="/admin/health/parents?tab=attendance&f=3plus" className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">See all {rows.length}</Link> : undefined}>
+      {rows.length === 0 ? (
+        <p className="flex min-h-12 items-center text-small font-bold text-grass-text">Nobody has missed 3 sessions in a row.</p>
+      ) : (
+        <>
+          <ul className="flex flex-col divide-y divide-line">
+            {rows.slice(0, 3).map((r) => {
+              const parent = r.parents.find((p) => p.phone);
+              return (
+                <li key={r.key} className="flex items-center gap-2 py-2 first:pt-0">
+                  <Link href={`/admin/families/${r.childId}`} className="flex min-h-12 min-w-0 flex-1 flex-col justify-center rounded-dash hover:bg-cream">
+                    <span className="truncate text-small font-bold">
+                      {r.title} <span className="font-normal text-ink-muted">· {r.sub.split(" · ")[0]}</span>
+                    </span>
+                    <span className="truncate text-meta text-ink-muted">
+                      {r.detail.split(". ")[0].replace("Missed the last", "Missed")} · {r.fact.toLowerCase()}
+                    </span>
+                  </Link>
+                  {parent?.phone ? (
+                    <>
+                      <a href={`https://wa.me/${dialable(parent.phone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${parent.name} about ${r.title}`} className={ROUND}>
+                        <MessageCircle aria-hidden size={20} />
+                      </a>
+                      <a href={`tel:${parent.phone.replace(/\s/g, "")}`} aria-label={`Call ${parent.name} about ${r.title}`} className={ROUND}>
+                        <Phone aria-hidden size={20} />
+                      </a>
+                    </>
+                  ) : (
+                    <Link href={`/admin/messages/family/${r.childId}`} aria-label={`Open the chat about ${r.title}`} className={ROUND}>
+                      <MessageSquare aria-hidden size={20} />
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {followUp ? (
+            <Link href={`/admin/news/${followUp.id}`} className="flex min-h-12 items-center justify-between gap-2 rounded-web bg-cream px-3 py-2 text-small hover:bg-fill">
+              <span>
+                <b>Messaged {shortDay(followUp.postedAt)}:</b> {followUpWords(followUp)}
+              </span>
+              <ChevronRight aria-hidden size={20} className="shrink-0 text-ink-muted" />
+            </Link>
+          ) : null}
+          <Link href="/admin/news?fromList=attendance%3A3plus#post-message" className={`btn-chunky w-full ${followUp ? "btn-paper" : "btn-grass"}`}>
+            {followUp ? "Message them again" : families === 1 ? "Message this family" : `Message all ${families} families`}
+          </Link>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** The next session in one line: nothing to do until the app has asked, so it only says where it stands. */
+function NextLine({ next, asks }: { next: NextSessionSummary; asks: string | null }) {
+  const when = next.day === "Tomorrow" ? "tomorrow" : `on ${next.day}`;
+  const [weekday, dayOfMonth] = shortDay(next.startsAt).split(" ");
+  return (
+    <Link
+      href={next.href}
+      aria-label={`${next.coming} of ${next.squad} children coming ${when}, ${next.unanswered} still to answer. See who`}
+      className="flex min-h-12 items-center gap-3 rounded-app border border-line bg-paper p-3 hover:bg-cream"
+    >
+      <span aria-hidden className="grid h-14 w-12 shrink-0 place-items-center rounded-web bg-pitch py-1 text-on-pitch">
+        <span className="text-meta font-bold">{weekday}</span>
+        <span className="font-display text-[24px] leading-none">{dayOfMonth}</span>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-small font-bold">
+          {next.coming} coming so far · {next.unanswered} to answer
+        </span>
+        <span className="text-meta text-ink-muted">{asks ? `The app asks families on ${asks}` : `${clock(next.startsAt)} · ${next.squad} children`}</span>
+      </span>
+      <ChevronRight aria-hidden size={20} className="shrink-0 text-ink-muted" />
+    </Link>
+  );
+}
+
+/** A session day: the overview leads with the gate, as it happens. */
+function TodayCard({ today }: { today: Today }) {
+  const first = today.sessions[0];
+  return (
+    <Link
+      href="/coach"
+      aria-label={`Today's session: ${today.here} checked in, ${today.expected} said coming and not here yet, ${poundsText(today.gatePence)} taken at the gate. Open the register`}
+      className="stripes-v flex flex-col gap-3 rounded-app bg-pitch p-4 text-on-pitch"
+    >
+      <span className="flex items-center justify-between gap-3">
+        <span className="text-subhead font-bold">
+          {today.sessions.length === 1 ? first.title : `${today.sessions.length} sessions`} today · {clock(first.startsAt)}
+        </span>
+        <ChevronRight aria-hidden size={20} className="shrink-0" />
+      </span>
+      <span className="grid grid-cols-3 gap-2">
+        {(
+          [
+            [String(today.here), "checked in"],
+            [String(today.expected), "said coming, not here yet"],
+            [poundsText(today.gatePence), "at the gate"],
+          ] as const
+        ).map(([n, label]) => (
+          <span key={label} className="flex flex-col">
+            <span className="font-display text-[40px] leading-none tabular-nums">{n}</span>
+            <span className="text-meta">{label}</span>
+          </span>
+        ))}
+      </span>
+    </Link>
+  );
+}
+
+function ClubSize({ d }: { d: Dashboard }) {
+  const joined = d.joinedThisMonth > 0 && d.joinedThisMonth < d.players ? d.joinedThisMonth : 0;
+  return (
+    <Link
+      href={joined ? "/admin/families?need=joined" : "/admin/families"}
+      aria-label={joined ? `${d.players} children in the club, ${joined} joined this month` : `${d.players} children in the club`}
+      className="flex min-h-12 items-center justify-between gap-3 rounded-app border border-line bg-paper p-3 hover:bg-cream"
+    >
+      <span className="flex items-baseline gap-1.5">
+        <span className="font-display text-[32px] leading-none tabular-nums">{d.players}</span>
+        <span className="text-small text-ink-muted">{d.players === 1 ? "child in the club" : "children in the club"}</span>
+      </span>
+      {joined ? (
+        <Chip tone="ok">
+          <TrendingUp aria-hidden size={16} />
+          {joined} joined this month
+        </Chip>
+      ) : (
+        <ChevronRight aria-hidden size={20} className="shrink-0 text-ink-muted" />
+      )}
+    </Link>
+  );
+}
+
+/**
+ * Everything else waiting on staff, small: the first five needs-you rows the tiles don't already answer, then the
+ * To-do steps families haven't finished. The rest are on Families.
+ */
+function Jobs({ d, now, canInvite }: { d: Dashboard; now: Date; canInvite: boolean }) {
+  const onTiles: readonly string[] = ON_TILES;
+  const waiting = needsYou(d, now, { canInvite }).filter((r) => !onTiles.includes(r.key));
+  const hidden = waiting.length - JOBS_SHOWN;
+  // The To-do steps are always listed (three at most), so a count seen here last week is still here this week.
+  const rows = [
+    ...waiting.slice(0, JOBS_SHOWN),
+    ...TODO_NEEDS.filter((n) => n !== "payment" && d.families.todo[n] > 0).map((n) => ({ key: `todo-${n}`, count: d.families.todo[n], text: TODO_LABEL[n], href: `/admin/families?need=${n}` })),
+  ];
+  return (
+    <section aria-labelledby="jobs" className="flex flex-col gap-1 rounded-app border border-line bg-paper p-4 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <h2 id="needs-you" className="text-subhead font-bold">
-          Needs you
+        <h2 id="jobs" className="text-subhead font-bold">
+          Jobs to tidy up
         </h2>
         {rows.length ? (
           <Link href="/admin/families" className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
-            {hidden > 0 ? `See all to-dos (${hidden} more)` : "See all to-dos"}
+            {hidden > 0 ? `See all (${hidden} more)` : "Families"}
           </Link>
         ) : null}
       </div>
@@ -219,7 +504,7 @@ function NeedsYou({ d, now, canInvite }: { d: Dashboard; now: Date; canInvite: b
         <p className="flex min-h-12 items-center text-small font-bold text-grass-text">All up to date.</p>
       ) : (
         <ul className="flex flex-col divide-y divide-line">
-          {rows.slice(0, NEEDS_SHOWN).map((r) => (
+          {rows.map((r) => (
             <li key={r.key}>
               <NeedLink href={r.href} count={r.count} text={r.text} />
             </li>
@@ -230,189 +515,11 @@ function NeedsYou({ d, now, canInvite }: { d: Dashboard; now: Date; canInvite: b
   );
 }
 
-function Tiles({ d, next }: { d: Dashboard; next: NextSessionSummary | null }) {
-  const f = d.families;
-  const spark = d.attendance.sessions.slice(-10).map((s) => s.pct);
-  const signInHref = f.signedIn === f.parents ? "/admin/families" : "/admin/parents";
-  const notYet = f.parents - f.signedIn;
-  const when = next ? (next.day === "Today" || next.day === "Tomorrow" ? next.day.toLowerCase() : next.day) : "";
-  return (
-    <ul aria-label="At a glance" className="grid grid-cols-1 gap-4 min-[300px]:grid-cols-2 lg:grid-cols-4">
-      <li className="flex">
-        <StatTile
-          href="/admin/families"
-          name={d.joinedThisMonth > 0 && d.joinedThisMonth < d.players ? `${d.players} children in the club, ${d.joinedThisMonth} joined this month` : `${d.players} children in the club`}
-          label="Children in the club"
-          value={String(d.players)}
-          // Not when every child joined this month (the first import): "+118 this month" says nothing.
-          of={d.joinedThisMonth > 0 && d.joinedThisMonth < d.players ? `+${d.joinedThisMonth} this month` : undefined}
-        />
-      </li>
-      <li className="flex">
-        <StatTile
-          href={signInHref}
-          name={`${f.signedIn} parents on the app, ${notYet} not yet`}
-          label="Parents on the app"
-          value={String(f.signedIn)}
-          of={notYet === 0 ? "every parent" : `${notYet} not yet`}
-        >
-          <Bar thin label="Parents" segments={[{ label: "on the app", value: f.signedIn, tone: "done" }, { label: "not yet", value: notYet, tone: "rest" }]} />
-          {f.signedIn > 0 ? <span className="mt-1.5 block text-meta text-ink-muted">{f.notificationsOn} with notifications on</span> : null}
-        </StatTile>
-      </li>
-      <li className="flex">
-        <StatTile
-          href={next?.href ?? "/admin/sessions"}
-          name={next ? `${next.coming} of ${next.squad} children coming ${when === "today" || when === "tomorrow" ? when : `on ${when}`}` : "No session coming up"}
-          label={next ? `Coming ${when}` : "Next session"}
-          value={next ? String(next.coming) : "–"}
-          of={next ? `of ${next.squad} children` : "none coming up"}
-        >
-          {next ? <Bar thin label="Coming" segments={[{ label: "coming", value: next.coming, tone: "done" }, { label: "not yet", value: next.squad - next.coming, tone: "rest" }]} /> : null}
-        </StatTile>
-      </li>
-      <li className="flex">
-        <StatTile
-          href="/admin/sessions"
-          name={d.attendance.seasonPct === null ? "Attendance this season: no register taken yet" : `Attendance this season: ${d.attendance.seasonPct}%`}
-          label="Season attendance"
-          value={d.attendance.seasonPct === null ? "–" : `${d.attendance.seasonPct}%`}
-          of={d.attendance.seasonPct === null ? "no register yet" : undefined}
-        >
-          {/* A trend line needs a few points: under 4 sessions it says how many instead (admin UX review, Oct 2026). */}
-          {spark.length >= 4 ? (
-            <Sparkline values={spark} />
-          ) : d.attendance.seasonPct !== null ? (
-            <span className="text-meta text-ink-muted">
-              From {spark.length} {spark.length === 1 ? "session" : "sessions"} so far
-            </span>
-          ) : null}
-        </StatTile>
-      </li>
-    </ul>
-  );
-}
-
-function AttendanceSection({ d }: { d: Dashboard }) {
-  const title = "Attendance at each session this season (from 1 August)";
-  return (
-    <Section
-      title="Attendance this season"
-      className="lg:col-span-2"
-      aside={
-        <Link href="/admin/sessions" className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
-          Sessions
-        </Link>
-      }
-    >
-      {d.attendance.sessions.length === 0 ? (
-        <p className="text-small text-ink-muted">No registers taken yet this season. It fills in as coaches take the register.</p>
-      ) : d.attendance.sessions.length < 4 ? (
-        // Two or three points make a misleading line: the figure on its own until there are four sessions.
-        <p className="text-small">
-          <span className="font-display text-[40px] leading-none tabular-nums">{d.attendance.seasonPct ?? 0}%</span>{" "}
-          <span className="text-ink-muted">
-            over {d.attendance.sessions.length} {d.attendance.sessions.length === 1 ? "session" : "sessions"} so far. The chart starts after 4.
-          </span>
-        </p>
-      ) : (
-        <>
-          {/* The tile's figure is the season's; each line's end label is its last session. Said, so 64% beside 66% isn't
-              read as a mismatch (admin review, 23 Nov 2026). */}
-          <p className="text-small text-ink-muted">
-            {d.attendance.seasonPct ?? 0}% across the season. The figure at the end of each line is its last session.
-          </p>
-          <AttendanceChart data={attendanceChart(d)} title={title} />
-        </>
-      )}
-    </Section>
-  );
-}
-
-function NextSessionSection({ d }: { d: Dashboard }) {
-  const groups = d.attendance.next.filter((g) => g.squad > 0);
-  // When every group with a session coming up starts at the same time, the time is said once, in the heading.
-  const sameTime = sharedStart(groups);
-  return (
-    <Section title="Next session" aside={sameTime ? <span className="text-small text-ink-muted">{`${shortDay(sameTime)}, ${clock(sameTime)}`}</span> : undefined}>
-      <ul className="flex flex-col">
-        {groups.map((g) => (
-          <li key={g.group}>
-            {g.session ? (
-              <BarLink
-                href={`/admin/coming?group=${g.group}`}
-                name={`${g.group}, ${shortDay(g.session.startsAt)}: ${g.coming} coming, ${g.away} not coming, ${g.unanswered} not answered. See who`}
-                heading={g.group}
-                aside={sameTime ? undefined : `${shortDay(g.session.startsAt)}, ${clock(g.session.startsAt)}`}
-                label={`${g.group}, ${shortDay(g.session.startsAt)}`}
-                segments={[
-                  { label: "coming", value: g.coming, tone: "done" },
-                  { label: "not coming", value: g.away, tone: "neutral" },
-                  { label: "not answered", value: g.unanswered, tone: "rest" },
-                ]}
-              />
-            ) : (
-              <p className="flex min-h-12 items-center justify-between gap-3 text-small">
-                <b>{g.group}</b> <span className="text-ink-muted">No session coming up</span>
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
-
-function FamiliesSection({ d }: { d: Dashboard }) {
-  const p = d.payments;
-  return (
-    <Section
-      title="Families and payments"
-      aside={
-        <Link href="/admin/families" className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
-          Families
-        </Link>
-      }
-    >
-      <SubLabel>To-dos left (of {d.players === 1 ? "1 child" : `${d.players} children`})</SubLabel>
-      <HBarList
-        title="Children with to-dos left"
-        max={d.players}
-        rows={TODO_NEEDS.map((n) => ({ key: n, label: TODO_LABEL[n], value: d.families.todo[n], href: `/admin/families?need=${n}` }))}
-      />
-      <SubLabel>Payments (TeamFeePay or pay as you go)</SubLabel>
-      <StackedBar
-        label="Payments"
-        hideZero
-        segments={[
-          { label: "monthly plan", value: p.active, tone: "done", href: "/admin/families" },
-          { label: "pay as you go", value: p.pay_as_you_go, tone: "other", href: "/admin/families?need=payg" },
-          { label: "to check", value: p.self_reported, tone: "neutral", href: "/admin/families?need=check" },
-          { label: "overdue", value: p.overdue, tone: "strong", href: "/admin/families?need=overdue" },
-          { label: "no plan yet", value: p.missing, tone: "rest", href: "/admin/families?need=missing" },
-        ]}
-      />
-      {/* Who app reminders reach (the owner's request): each part opens the parents behind it. */}
-      <SubLabel>App notifications (parents)</SubLabel>
-      <StackedBar
-        label="App notifications"
-        hideZero
-        segments={[
-          { label: "on", value: d.families.notificationsOn, tone: "done", href: "/admin/notifications?show=on" },
-          { label: "off", value: Math.max(0, d.families.signedIn - d.families.notificationsOn), tone: "strong", href: "/admin/notifications?show=off" },
-          { label: "not on the app yet", value: d.families.parents - d.families.signedIn, tone: "rest", href: "/admin/notifications?show=not-in" },
-        ]}
-      />
-    </Section>
-  );
-}
-
 function NewsSection({ d }: { d: Dashboard }) {
   const n = d.news;
-  const sent = CHANNELS.filter((c) => n.reminders[c] > 0);
   return (
     <Section
-      title="Announcements"
+      title="Are posts being read?"
       aside={
         <Link href="/admin/news" className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
           Post news
@@ -446,22 +553,6 @@ function NewsSection({ d }: { d: Dashboard }) {
           })}
         </ul>
       )}
-      <p className="text-small text-ink-muted">
-        {sent.length === 0 ? (
-          "No reminders sent this week."
-        ) : (
-          <>
-            Reminders this week:{" "}
-            {sent.map((c, i) => (
-              <span key={c}>
-                {i > 0 ? ", " : ""}
-                <b className="text-ink">{n.reminders[c]}</b> {CHANNEL_LABEL[c][n.reminders[c] === 1 ? 0 : 1]}
-              </span>
-            ))}
-            .
-          </>
-        )}
-      </p>
     </Section>
   );
 }

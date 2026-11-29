@@ -83,6 +83,7 @@ export default async function AdminNewsPage({ searchParams }: PageProps<"/admin/
       <div className="flex flex-col gap-4 lg:max-w-3xl">
         <FoldCard id="post-message" title="New announcement" open={news.length === 0 || Boolean(comingTo) || toChildren}>
           <NewsComposeForm action={postNews}>
+            {picked && pickedIds.length ? <input type="hidden" name="fromList" value={`${listTab}:${listFilter}${listGroup ? `:${listGroup}` : ""}`} /> : null}
             {picked ? (
               <Notice>
                 {pickedIds.length

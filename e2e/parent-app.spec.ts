@@ -893,7 +893,7 @@ test("writing help, downloads and badges: AI tidies a draft, an admin downloads 
   expect(res.status()).toBe(403);
 });
 
-test("admin dashboard: a computer gets the sidebar, Needs you, tiles, charts and a Families table; phones keep the header; a U7 coach sees only U7", async ({ browser }) => {
+test("admin dashboard: a computer gets the sidebar, four questions, the families to call, jobs and a Families table; phones keep the header; a U7 coach sees only U7", async ({ browser }) => {
   test.skip(!existsSync(ADMIN_STATE) || !existsSync(COACH_STATE), "run with the earlier tests: needs their saved sign-in");
   const desktop = { viewport: { width: 1280, height: 800 }, baseURL: "http://localhost:3100" };
 
@@ -907,44 +907,40 @@ test("admin dashboard: a computer gets the sidebar, Needs you, tiles, charts and
   await expect(sidebar.getByRole("link", { name: "Shop" })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect(page.locator("header")).toBeHidden();
-  for (const name of ["Needs you", "Attendance this season", "Next session", "Families and payments", "Announcements", "Shop"]) {
+  for (const name of ["Call these families first", "Jobs to tidy up", "Are posts being read?", "Shop"]) {
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole("img", { name: /^U10, .*: \d+ coming, \d+ not coming, \d+ not answered$/ })).toBeVisible();
-  // "Needs you": at most five rows, each a count, its words and a link; orange lives only here.
-  const needs = page.getByRole("region", { name: "Needs you" }).getByRole("listitem");
-  expect(await needs.count()).toBeGreaterThan(0);
-  expect(await needs.count()).toBeLessThanOrEqual(5);
+  // Jobs to tidy up: at most five waiting on staff and the three To-do steps, each a count, its words and a link.
+  const jobs = page.getByRole("region", { name: "Jobs to tidy up" }).getByRole("listitem");
+  expect(await jobs.count()).toBeGreaterThan(0);
+  expect(await jobs.count()).toBeLessThanOrEqual(8);
   await expect(page.getByRole("link", { name: /^\d+ (parent|parents) behind on news$/ }).or(page.getByRole("link", { name: /^\d+ (parent|parents) not invited yet$/ })).first()).toBeVisible();
-  // Headline tiles.
+  // Four questions, each one number that opens the names behind it.
   const tiles = page.getByRole("list", { name: "At a glance" }).getByRole("link");
   await expect(tiles).toHaveCount(4);
-  await expect(page.getByRole("link", { name: /^Attendance this season: \d+%$/ })).toBeVisible();
-  const parentsTile = page.getByRole("link", { name: /^\d+ parents on the app, \d+ not yet$/ });
-  await expect(parentsTile).toHaveAttribute("href", "/admin/parents");
-  // The tile's "N not yet" are listed by name, invited or not.
-  const notYet = Number(/, (\d+) not yet$/.exec((await parentsTile.getAttribute("aria-label"))!)![1]);
-  const parentsPage = await page.context().newPage();
-  await parentsPage.goto("/admin/parents");
-  await expect(parentsPage.getByText(new RegExp(`^${notYet} parents? (hasn't|haven't) signed in yet$`))).toBeVisible();
-  const listed = await parentsPage.getByRole("heading", { level: 2 }).allTextContents();
-  expect(listed.map((h) => Number(/\((\d+)\)$/.exec(h)![1])).reduce((a, b) => a + b, 0)).toBe(notYet);
-  await parentsPage.screenshot({ path: shot("admin-parents-not-in"), fullPage: true });
-  await parentsPage.close();
-  await expect(page.getByRole("link", { name: /^\d+ children in the club(, \d+ joined this month)?$/ })).toHaveAttribute("href", "/admin/families");
-  await expect(page.getByRole("link", { name: /^\d+ of \d+ children coming / })).toHaveAttribute("href", "/admin/coming");
-  // The attendance chart: a hover/keyboard tooltip and a table twin with the same numbers.
-  const chart = page.getByRole("group", { name: /^Attendance at each session this season/ });
-  await chart.focus();
-  await expect(chart.getByText(/^\d+%$/).first()).toBeVisible();
-  await page.keyboard.press("ArrowLeft");
-  await page.getByText("Show as table").click();
-  await expect(page.getByRole("table", { name: /^Attendance at each session this season/ }).getByRole("row").nth(1)).toContainText(/\d+% \d+ of \d+|No register/);
+  await expect(page.getByRole("link", { name: /^Are children coming\? (\d+% came|No register)/ })).toHaveAttribute("href", "/admin/health/attendance");
+  await expect(page.getByRole("link", { name: /^Can we reach parents\? \d+ of \d+ parents get notifications/ })).toHaveAttribute("href", /^\/admin\/notifications\?show=/);
+  await expect(page.getByRole("link", { name: /^Is everyone paying\? \d+ of \d+ children have a way to pay/ })).toHaveAttribute("href", /^\/admin\/health\/parents\?tab=payments&f=/);
+  // "Is anyone drifting away?" opens exactly that many children, and the three to call first are the top of that list.
+  const drifting = page.getByRole("link", { name: /^Is anyone drifting away\? \d+ / });
+  const away = Number(/away\? (\d+) /.exec((await drifting.getAttribute("aria-label"))!)![1]);
+  const callFirst = page.locator("section").filter({ has: page.getByRole("heading", { name: "Call these families first" }) });
+  if (away > 0) {
+    await expect(callFirst.getByRole("listitem")).toHaveCount(Math.min(3, away));
+    await expect(callFirst.getByRole("link", { name: /^Message (all \d+ families|this family|them again)$/ })).toHaveAttribute("href", "/admin/news?fromList=attendance%3A3plus#post-message");
+    const list = await page.context().newPage();
+    await list.goto("/admin/health/parents?tab=attendance&f=3plus");
+    await expect(list.getByRole("heading", { level: 2 })).toHaveText(new RegExp(`^${away} (child|children) missed the last 3 sessions or more$`));
+    await list.close();
+  } else {
+    await expect(callFirst.getByText("Nobody has missed 3 sessions in a row.")).toBeVisible();
+  }
+  await expect(page.getByRole("link", { name: /^\d+ children in the club(, \d+ joined this month)?$/ })).toHaveAttribute("href", /^\/admin\/families(\?need=joined)?$/);
   // News: each message one link, named for it, with its read bar.
   await expect(page.getByRole("link", { name: /^New away kit: sizes needed by Friday: \d+ of \d+ read\./ })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Paid takings: £/ })).toBeVisible();
   await expect(page.locator("main")).not.toContainText("NaN");
-  // Every bar and figure on the overview is at least 48px tall to tap.
+  // Every figure and row on the overview is at least 48px tall to tap.
   for (const link of await page.getByRole("main").getByRole("link").all()) {
     if (await link.isVisible()) expect((await link.boundingBox())!.height, await link.innerText()).toBeGreaterThanOrEqual(48);
   }
@@ -953,15 +949,39 @@ test("admin dashboard: a computer gets the sidebar, Needs you, tiles, charts and
   await page.screenshot({ path: shot("admin-dashboard-desktop-dark"), fullPage: true });
   await page.emulateMedia({ colorScheme: "light" });
 
-  // The U10 bar opens Who's coming for U10: the same numbers, each child by name.
-  const u10 = page.getByRole("link", { name: /^U10, \w{3} \d{1,2} \w{3,4}: \d+ coming, \d+ not coming, \d+ not answered\. See who$/ });
-  const [, coming, away, unanswered] = (await u10.getAttribute("aria-label"))!.match(/(\d+) coming, (\d+) not coming, (\d+) not answered/)!;
-  await expect(u10).toHaveAttribute("href", "/admin/coming?group=U10");
-  await u10.click();
+  // The parents not on the app are listed by name, invited or not.
+  const parentsPage = await page.context().newPage();
+  await parentsPage.goto("/admin/parents");
+  const notYetText = await parentsPage.getByText(/^\d+ parents? (hasn't|haven't) signed in yet$/).innerText();
+  const listed = await parentsPage.getByRole("heading", { level: 2 }).allTextContents();
+  expect(listed.map((h) => Number(/\((\d+)\)$/.exec(h)![1])).reduce((a, b) => a + b, 0)).toBe(Number(/^\d+/.exec(notYetText)![0]));
+  await parentsPage.screenshot({ path: shot("admin-parents-not-in"), fullPage: true });
+  await parentsPage.close();
+
+  // "Are children coming?" opens the trend: the chart with a hover/keyboard tooltip and a table twin, the last
+  // session by group, each session's totals, and the club's aim, which an admin can change.
+  await page.getByRole("link", { name: /^Are children coming\?/ }).click();
+  await expect(page.getByRole("heading", { name: "Are children coming?", level: 1 })).toBeVisible();
+  const chart = page.getByRole("group", { name: /^Attendance at each session this season/ });
+  await chart.focus();
+  await expect(chart.getByText(/^\d+%$/).first()).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await page.getByText("Show as table").click();
+  await expect(page.getByRole("table", { name: /^Attendance at each session this season/ }).getByRole("row").nth(1)).toContainText(/\d+% \d+ of \d+|No register/);
+  await expect(page.getByRole("link", { name: /^U10: \d+%, \d+ of \d+ came\. See who's stopped coming in U10$/ })).toHaveAttribute("href", "/admin/health/parents?tab=attendance&f=3plus&group=U10");
+  await expect(page.getByRole("link", { name: /: \d+%, \d+ of \d+ came\. See its totals$/ }).first()).toHaveAttribute("href", /^\/admin\/sessions\/[0-9a-f-]{36}\/totals$/);
+  await page.getByLabel("Children at each session (%)").fill("80");
+  await page.getByRole("button", { name: "Save aim" }).click();
+  await expect(page.getByText("Saved. The aim is 80%.")).toBeVisible();
+  await page.getByLabel("Children at each session (%)").fill("75");
+  await page.getByRole("button", { name: "Save aim" }).click();
+  await expect(page.getByText("Saved. The aim is 75%.")).toBeVisible();
+  await page.screenshot({ path: shot("admin-attendance"), fullPage: true });
+
+  // Who's coming for U10: each child by name under three counts.
+  await page.goto("/admin/coming?group=U10");
   await expect(page.getByRole("heading", { name: "Who's coming", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: `Coming (${coming})` })).toBeVisible();
-  await expect(page.getByRole("heading", { name: `Not coming (${away})` })).toBeVisible();
-  await expect(page.getByRole("heading", { name: `Not answered yet (${unanswered})` })).toBeVisible();
+  for (const h of [/^Coming \(\d+\)$/, /^Not coming \(\d+\)$/, /^Not answered yet \(\d+\)$/]) await expect(page.getByRole("heading", { name: h })).toBeVisible();
   await expect(page.getByRole("link", { name: "U10", exact: true })).toHaveAttribute("aria-current", "page");
   await page.screenshot({ path: shot("admin-who-is-coming"), fullPage: true });
   await page.goto("/admin");
@@ -1012,9 +1032,14 @@ test("admin dashboard: a computer gets the sidebar, Needs you, tiles, charts and
   await expect(phone).toHaveURL(/\/admin\/sessions$/);
   await expect(tabs.getByRole("link", { name: /^Staff/ })).toHaveCount(0);
   await phone.goto("/admin");
-  await expect(phone.getByRole("heading", { name: "Families and payments" })).toBeVisible();
-  // Tapping the chart with a finger shows the session under it, and each tap shows its own (a finger lifting
-  // off is not a mouse leaving, and focus doesn't jump it to the latest session).
+  await expect(phone.getByRole("heading", { name: "Call these families first" })).toBeVisible();
+  // The four questions are on the first screen of a phone.
+  for (const tile of await phone.getByRole("list", { name: "At a glance" }).getByRole("link").all()) await expect(tile).toBeInViewport({ ratio: 0.5 });
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
+  await phone.screenshot({ path: shot("admin-dashboard-phone"), fullPage: true });
+  // Tapping the attendance chart with a finger shows the session under it, and each tap shows its own (a finger
+  // lifting off is not a mouse leaving, and focus doesn't jump it to the latest session).
+  await phone.goto("/admin/health/attendance");
   const phoneChart = phone.getByRole("group", { name: /^Attendance at each session this season/ });
   await phoneChart.scrollIntoViewIfNeeded();
   const plot = (await phoneChart.boundingBox())!;
@@ -1026,7 +1051,6 @@ test("admin dashboard: a computer gets the sidebar, Needs you, tiles, charts and
     tapped.push(await tip.innerText());
   }
   expect(new Set(tapped).size, tapped.join(" | ")).toBe(3);
-  await phone.screenshot({ path: shot("admin-dashboard-phone"), fullPage: true });
   await phoneContext.close();
 
   // Coach Hamza (U7 only since the coach groups test) on a computer: U7 numbers only, no shop.
@@ -1035,16 +1059,15 @@ test("admin dashboard: a computer gets the sidebar, Needs you, tiles, charts and
   await coach.goto("/admin");
   await expect(coach.getByRole("complementary", { name: "Club admin menu" })).toBeVisible();
   await expect(coach.getByRole("link", { name: "Shop" })).toHaveCount(0);
-  await expect(coach.getByRole("heading", { name: "Families and payments", exact: true })).toBeVisible();
+  await expect(coach.getByRole("heading", { name: "Jobs to tidy up", exact: true })).toBeVisible();
   await expect(coach.getByRole("heading", { name: "Shop" })).toHaveCount(0);
   await expect(coach.getByRole("link", { name: /Paid takings|kit order/ })).toHaveCount(0);
   // Invites are an admin's job: a coach's Needs you never asks for them.
   await expect(coach.getByRole("link", { name: /not invited yet$/ })).toHaveCount(0);
   const main = coach.locator("main");
   await expect(main).not.toContainText(/U6|U10|U12|U15|Girls/);
-  await expect(coach.getByRole("img", { name: /^U7, / })).toBeVisible();
   // The five U7s: Musa's parents have finished his To-do, the other four haven't started.
-  await expect(main.getByRole("heading", { name: "To-dos left (of 5 children)" })).toBeVisible();
+  await expect(coach.getByRole("link", { name: /^Is everyone paying\? \d+ of 5 children/ })).toBeVisible();
   await expect(coach.getByRole("link", { name: "4 contract not signed" })).toBeVisible();
   await expect(coach.getByRole("link", { name: "4 no emergency contact" })).toBeVisible();
   await coach.getByRole("link", { name: "4 no emergency contact" }).click();

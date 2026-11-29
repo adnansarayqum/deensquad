@@ -97,3 +97,29 @@ export function parseFee(value: unknown): number | null {
   const pence = Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0"));
   return pence > 0 && pence <= MAX_SESSION_FEE_PENCE ? pence : null;
 }
+
+/**
+ * The share of children the club aims to have at each session (the overview's attendance bar is measured against
+ * it). Absent = 75; an admin sets it on the attendance page.
+ */
+export const ATTENDANCE_AIM = "attendance_aim";
+export const DEFAULT_ATTENDANCE_AIM = 75;
+
+export function parseAim(value: unknown): number | null {
+  const n = typeof value === "string" && /^\d{1,3}$/.test(value.trim()) ? Number(value.trim()) : typeof value === "number" ? value : NaN;
+  return Number.isInteger(n) && n >= 30 && n <= 100 ? n : null;
+}
+
+export async function attendanceAim(tx: Queryable): Promise<number> {
+  const [row] = await tx.query<{ value: string }>(`select value::text as value from club_settings where key = $1`, [ATTENDANCE_AIM]);
+  return (row ? parseAim(Number(JSON.parse(row.value))) : null) ?? DEFAULT_ATTENDANCE_AIM;
+}
+
+/** Saves the aim as the signed-in admin (a coach's write matches no policy and throws). */
+export async function setAttendanceAim(tx: Queryable, aim: number, staffId: string): Promise<void> {
+  await tx.query(
+    `insert into club_settings (key, value, updated_at, updated_by) values ($1, $2::text::jsonb, now(), $3)
+     on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`,
+    [ATTENDANCE_AIM, JSON.stringify(aim), staffId],
+  );
+}

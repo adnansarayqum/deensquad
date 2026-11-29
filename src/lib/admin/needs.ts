@@ -122,6 +122,8 @@ export const NEEDS = {
   payg: { label: "Pay as you go", where: `${paymentState} = 'pay_as_you_go'` },
   missing3: { label: "Missed the last 3 sessions", where: MISSED_LAST_3 },
   duplicate: { label: "Maybe listed twice", where: DUPLICATE },
+  // The overview's "+27 this month": children whose joined_on falls in this London month.
+  joined: { label: "Joined this month", where: `p.joined_on >= date_trunc('month', now() at time zone 'Europe/London')::date` },
   // A parent is on the app but no parent of the child has app notifications on, so pushes don't reach the family.
   notifoff: {
     label: "Notifications off",

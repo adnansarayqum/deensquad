@@ -69,7 +69,7 @@ export const TAB_LABELS: Record<Tab, string> = { messages: "Messages", notificat
 export const FILTERS = {
   messages: ["none", "seen", "read"],
   notifications: ["off", "on", "notin"],
-  attendance: ["2", "3", "4"],
+  attendance: ["2", "3", "4", "3plus"],
   payments: ["monthly", "payg", "overdue", "none"],
 } as const satisfies Record<Tab, readonly string[]>;
 
@@ -83,6 +83,7 @@ const FILTER_LABELS: Record<string, string> = {
   "attendance:2": "Missed 2",
   "attendance:3": "Missed 3",
   "attendance:4": "Missed 4 or more",
+  "attendance:3plus": "Missed 3 or more",
   "payments:monthly": "Monthly plan",
   "payments:payg": "Pay as you go",
   "payments:overdue": "Overdue",
@@ -161,7 +162,8 @@ export type HealthCounts = {
   children: number;
   messages: Record<MessageState, number> & { reached: number };
   notifications: Record<NotifyState, number>;
-  attendance: Record<"2" | "3" | "4", number>;
+  /** "3plus" is 3 and 4 together: the children the overview calls drifting. */
+  attendance: Record<"2" | "3" | "4" | "3plus", number>;
   payments: Record<PayState, number> & { toCheck: number };
 };
 
@@ -171,7 +173,7 @@ export function countHealth(facts: HealthFacts): HealthCounts {
     children: 0,
     messages: { none: 0, seen: 0, read: 0, reached: 0 },
     notifications: { on: 0, off: 0, notin: 0 },
-    attendance: { "2": 0, "3": 0, "4": 0 },
+    attendance: { "2": 0, "3": 0, "4": 0, "3plus": 0 },
     payments: { monthly: 0, payg: 0, overdue: 0, none: 0, toCheck: 0 },
   };
   for (const f of facts.families) {
@@ -185,6 +187,7 @@ export function countHealth(facts: HealthFacts): HealthCounts {
       counts.children += 1;
       const away = awayBucket(c.missed);
       if (away) counts.attendance[away] += 1;
+      if (c.missed >= 3) counts.attendance["3plus"] += 1;
       counts.payments[payState(c.payment)] += 1;
       if (c.payment === "self_reported") counts.payments.toCheck += 1;
     }
@@ -237,7 +240,7 @@ export function healthRows(facts: HealthFacts, tab: Tab, filter: string): Health
     } else {
       for (const c of f.children) {
         const pay = payState(c.payment);
-        if (tab === "attendance" ? awayBucket(c.missed) !== filter : pay !== filter) continue;
+        if (tab === "attendance" ? (filter === "3plus" ? c.missed < 3 : awayBucket(c.missed) !== filter) : pay !== filter) continue;
         const where = c.lastHere ? `Last here ${shortDay(c.lastHere)}` : "Not here yet this season";
         rows.push({
           ...base(f),
@@ -285,6 +288,8 @@ export function listHeading(facts: HealthFacts, tab: Tab, filter: string, n: num
       return `${child} missed the last 3 sessions`;
     case "attendance:4":
       return `${child} missed the last 4 sessions or more`;
+    case "attendance:3plus":
+      return `${child} missed the last 3 sessions or more`;
     case "payments:monthly":
       return `${child} on the monthly plan`;
     case "payments:payg":
@@ -304,6 +309,7 @@ export function listDraft(tab: Tab, filter: string): { title: string; body: stri
     case "attendance:2":
       return { title: "We've missed you at training", body: "Assalamu alaikum. We've missed you at training the last two sessions. Is everything all right? Reply here if we can help with anything." };
     case "attendance:3":
+    case "attendance:3plus":
       return { title: "Checking in", body: "Assalamu alaikum. We haven't seen you at the last three sessions and wanted to check in. Reply here if there's anything we can do to help." };
     case "attendance:4":
       return { title: "We'd love to have you back", body: "Assalamu alaikum. It's been a while since we saw you at training, and we'd love to have you back. Reply here and let us know how things are." };

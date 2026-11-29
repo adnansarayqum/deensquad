@@ -46,7 +46,8 @@ describe("club health", () => {
     expect(counts.messages.none + counts.messages.seen + counts.messages.read).toBe(counts.messages.reached);
     for (const f of ["none", "seen", "read"] as const) expect(healthRows(facts, "messages", f)).toHaveLength(counts.messages[f]);
     for (const f of ["on", "off", "notin"] as const) expect(healthRows(facts, "notifications", f)).toHaveLength(counts.notifications[f]);
-    for (const f of ["2", "3", "4"] as const) expect(healthRows(facts, "attendance", f)).toHaveLength(counts.attendance[f]);
+    for (const f of ["2", "3", "4", "3plus"] as const) expect(healthRows(facts, "attendance", f)).toHaveLength(counts.attendance[f]);
+    expect(counts.attendance["3plus"]).toBe(counts.attendance["3"] + counts.attendance["4"]);
     for (const f of ["monthly", "payg", "overdue", "none"] as const) expect(healthRows(facts, "payments", f)).toHaveLength(counts.payments[f]);
     expect(counts.notifications.on + counts.notifications.off + counts.notifications.notin).toBe(counts.families);
     expect(counts.payments.monthly + counts.payments.payg + counts.payments.overdue + counts.payments.none).toBe(counts.children);

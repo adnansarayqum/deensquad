@@ -64,14 +64,16 @@ export type NewNews = {
   quickAnswers?: readonly string[] | null;
   /** "Ask who's coming" (migration 0040): the session parents answer Coming / Not coming for, on the post itself. */
   comingTo?: string | null;
+  /** The Club health list the post was made from ("attendance:3plus"), so the overview can follow it up (migration 0061). */
+  fromList?: string | null;
 };
 
 /** Writes the message (and its chosen children, in the same transaction). Returns its id. */
 export async function insertNews(tx: Queryable, n: NewNews): Promise<string> {
   const chosen = n.children && n.children.length ? [...new Set(n.children)] : null;
   const [row] = await tx.query<{ id: string }>(
-    `insert into announcements (topic, title, body, audience, requires_ack, posted_by, squad_session_id, to_children, allow_replies, quick_answers, session_id, session_notice)
-     values ($1, $2, $3, $4::text[]::age_group[], $5, $6, $7, $8, $9, $10::text[], $11, case when $11::uuid is null then null else 'attendance' end) returning id`,
+    `insert into announcements (topic, title, body, audience, requires_ack, posted_by, squad_session_id, to_children, allow_replies, quick_answers, session_id, session_notice, from_list)
+     values ($1, $2, $3, $4::text[]::age_group[], $5, $6, $7, $8, $9, $10::text[], $11, case when $11::uuid is null then null else 'attendance' end, $12) returning id`,
     [
       n.topic,
       n.title,
@@ -84,6 +86,7 @@ export async function insertNews(tx: Queryable, n: NewNews): Promise<string> {
       Boolean(n.allowReplies),
       n.quickAnswers && n.quickAnswers.length ? [...n.quickAnswers] : null,
       n.comingTo ?? null,
+      n.fromList ?? null,
     ],
   );
   if (chosen) {
