@@ -9,7 +9,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#f7f4ee",
+    // The colour behind the icon while the installed app opens on Android: the pitch, like the iPhone launch pictures.
+    background_color: "#1f3d27",
     theme_color: "#f7f4ee",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useOptimistic, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useId, useOptimistic, useState, useSyncExternalStore, useTransition } from "react";
 import { CalendarPlus, Check, MessageSquare, X } from "lucide-react";
 import Link from "next/link";
 import type { Availability } from "@/lib/domain";
@@ -8,6 +8,7 @@ import { track } from "@/lib/analytics";
 import { saved } from "@/lib/feedback/feedback";
 import { sendAwayReason, setAvailability, type AwayReasonState } from "@/lib/parent/actions";
 import { useKeptActionState } from "./submitKeepingInput";
+import { Sheet } from "./Sheet";
 import { tapAction, TapProblem, type Problem } from "./TapProblem";
 
 /** The longest reason (as AWAY_REASON_MAX on the server). */
@@ -51,6 +52,8 @@ export function AvailabilityPicker({
   const [pending, startTransition] = useTransition();
   // A tap that didn't save, and the answer it was for (Try again sends it again). The buttons go back to the saved answer.
   const [failed, setFailed] = useState<{ problem: Problem; value: Availability } | null>(null);
+  // The "Tell the coaches why?" sheet: it slides up once a Not coming tap has saved, and from its row afterwards.
+  const [asking, setAsking] = useState(false);
 
   const choose = (value: Availability) =>
     startTransition(async () => {
@@ -60,6 +63,7 @@ export function AvailabilityPicker({
       const problem = await tapAction(() => setAvailability(sessionId, playerId, value));
       if (problem) return setFailed({ problem, value });
       track("availability_answered", { answer: value });
+      setAsking(value === "away");
       saved(value === "coming" ? (squad ? `Saved: ${childName} can play` : `Saved: ${childName} is coming`) : squad ? `Saved: ${childName} can't play` : `Saved: ${childName} isn't coming`);
     });
 
@@ -130,7 +134,7 @@ export function AvailabilityPicker({
       </p>
       )}
       {coming && calendar && !failed ? <AddToCalendar links={calendar} /> : null}
-      {away && !pending && !failed ? <AwayReason sessionId={sessionId} playerId={playerId} childName={childName} saved={reason} /> : null}
+      {away && !pending && !failed ? <AwayReason sessionId={sessionId} playerId={playerId} childName={childName} saved={reason} open={asking} setOpen={setAsking} /> : null}
     </div>
   );
 }
@@ -138,73 +142,115 @@ export function AvailabilityPicker({
 /**
  * Under Not coming: an optional reason for the coaches ("poorly", "family wedding"). Sent as a message in the
  * thread for this session and child, so the coaches are told (and can reply), and shown on the register beside the
- * child. Once sent it shows what was sent, with Change. A plain form: it works before the page's script has loaded.
+ * child. Asked in a bottom sheet (29 Nov 2026) that slides up when Not coming saves; "Not now" leaves a one-line
+ * row to open it again. Once sent the row shows what was sent, with Change. The form inside is a plain form.
  */
-function AwayReason({ sessionId, playerId, childName, saved }: { sessionId: string; playerId: string; childName: string; saved: string | null }) {
+function AwayReason({
+  sessionId,
+  playerId,
+  childName,
+  saved,
+  open,
+  setOpen,
+}: {
+  sessionId: string;
+  playerId: string;
+  childName: string;
+  saved: string | null;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   const [state, run, sending, keep] = useKeptActionState<AwayReasonState>(sendAwayReason, {});
-  const [editing, setEditing] = useState(false);
   const [sentAt, setSentAt] = useState<AwayReasonState | null>(null);
-  const id = useId();
-  // Show what was sent once the action answers (and leave the form when Change was tapped before).
-  if (state.sent && state !== sentAt) {
-    setSentAt(state);
-    setEditing(false);
+  // A fresh form each time the sheet opens, starting from the reason on record.
+  const [opens, setOpens] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpens(opens + 1);
   }
+  const id = useId();
+  // Show what was sent once the action answers, and put the sheet away (the sheet's state is the picker's, so
+  // it's closed after the render, not during it).
+  if (state.sent && state !== sentAt) setSentAt(state);
+  useEffect(() => {
+    if (state.sent) setOpen(false);
+  }, [state, setOpen]);
   const sent = state.sent && state === sentAt ? state.sent : saved;
   const thread = state.conversation ? `/messages/${state.conversation}` : "/messages";
 
-  if (sent && !editing) {
-    return (
-      <div className="flex flex-col gap-1 rounded-app bg-paper shadow-card px-3.5 py-3" role="status">
-        <p className="flex items-start gap-2 text-small leading-[22px]">
-          <MessageSquare aria-hidden size={20} className="mt-0.5 shrink-0 text-ink-muted" />
-          <span className="min-w-0 break-words">
-            Sent to the coaches: <span className="font-bold">{sent}</span>
-          </span>
-        </p>
-        <div className="flex flex-wrap gap-x-4">
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            aria-label={`Change the reason for ${childName}`}
-            className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline"
-          >
-            Change
-          </button>
-          <Link href={thread} className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
-            See in Messages
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <form action={run} onSubmit={keep} className="flex flex-col gap-2 rounded-app bg-paper shadow-card px-3.5 py-3">
-      <input type="hidden" name="session" value={sessionId} />
-      <input type="hidden" name="child" value={playerId} />
-      <label htmlFor={id} className="text-small font-bold">
-        Tell the coaches why? <span className="font-normal text-ink-muted">(optional)</span>
-      </label>
-      <input
-        id={id}
-        name="reason"
-        type="text"
-        maxLength={REASON_MAX}
-        defaultValue={editing ? (saved ?? "") : ""}
-        placeholder="For example: poorly, family wedding"
-        autoComplete="off"
-        className="field text-body"
-      />
-      {state.error ? (
-        <p role="alert" className="rounded-app bg-orange-tint px-3 py-2 text-small text-ink">
-          {state.error}
-        </p>
-      ) : null}
-      <button type="submit" disabled={sending} aria-label={`Send the reason for ${childName} to the coaches`} className="btn-chunky btn-paper btn-small min-h-12">
-        {sending ? "Sending…" : "Send to the coaches"}
-      </button>
-    </form>
+    <>
+      {sent ? (
+        <div className="flex flex-col gap-1 rounded-app bg-paper shadow-card px-3.5 py-3" role="status">
+          <p className="flex items-start gap-2 text-small leading-[22px]">
+            <MessageSquare aria-hidden size={20} className="mt-0.5 shrink-0 text-ink-muted" />
+            <span className="min-w-0 break-words">
+              Sent to the coaches: <span className="font-bold">{sent}</span>
+            </span>
+          </p>
+          <div className="flex flex-wrap gap-x-4">
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label={`Change the reason for ${childName}`}
+              className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline"
+            >
+              Change
+            </button>
+            <Link href={thread} className="inline-flex min-h-12 items-center text-small font-bold text-grass-text underline">
+              See in Messages
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Tell the coaches why ${childName} isn't coming (optional)`}
+          className="inline-flex min-h-12 items-center gap-2 self-start text-small font-bold text-grass-text"
+        >
+          <MessageSquare aria-hidden size={20} />
+          <span>
+            <span className="underline">Tell the coaches why?</span> <span className="font-normal text-ink-muted">(optional)</span>
+          </span>
+        </button>
+      )}
+      <Sheet open={open} onClose={() => setOpen(false)} label={`Tell the coaches why ${childName} isn't coming`}>
+        <form key={opens} action={run} onSubmit={keep} className="flex flex-col gap-3">
+          <input type="hidden" name="session" value={sessionId} />
+          <input type="hidden" name="child" value={playerId} />
+          <div className="flex flex-col gap-0.5">
+            <label htmlFor={id} className="text-heading font-bold">
+              Tell the coaches why? <span className="text-small font-normal text-ink-muted">(optional)</span>
+            </label>
+            <p className="text-small text-ink-muted">{childName}&rsquo;s coaches and the club&rsquo;s admins can see it.</p>
+          </div>
+          <input
+            id={id}
+            name="reason"
+            type="text"
+            maxLength={REASON_MAX}
+            defaultValue={sent ?? ""}
+            placeholder="For example: poorly, family wedding"
+            autoComplete="off"
+            enterKeyHint="send"
+            className="field text-body"
+          />
+          {state.error ? (
+            <p role="alert" className="rounded-app bg-orange-tint px-3 py-2 text-small text-ink">
+              {state.error}
+            </p>
+          ) : null}
+          <button type="submit" disabled={sending} aria-label={`Send the reason for ${childName} to the coaches`} className="btn-chunky btn-grass min-h-12">
+            {sending ? "Sending…" : "Send to the coaches"}
+          </button>
+          <button type="button" onClick={() => setOpen(false)} className="min-h-12 text-small font-bold text-ink-muted">
+            Not now
+          </button>
+        </form>
+      </Sheet>
+    </>
   );
 }
 

@@ -12,12 +12,13 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { analyticsConfig, SENTRY_CLIENT_ON } from "@/lib/observability/config";
 import { monitoringUser } from "@/lib/observability/user";
 import { THEME_SCRIPT } from "@/lib/theme/theme";
+import { STARTUP_IMAGES } from "@/lib/splash";
 
 export const metadata: Metadata = {
   title: { default: "Deen Squad", template: "%s · Deen Squad" },
   description: "The Deen Squad Football Academy parent app: club news, Friday availability, your child's checklist and progress.",
   applicationName: "Deen Squad",
-  appleWebApp: { capable: true, title: "Deen Squad", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Deen Squad", statusBarStyle: "black-translucent", startupImage: STARTUP_IMAGES },
   formatDetection: { telephone: false },
 };
 

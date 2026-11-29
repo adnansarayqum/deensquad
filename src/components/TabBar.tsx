@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import {
@@ -55,6 +55,11 @@ export function TabBar({
     { segment: "shop", label: "Shop", icon: ShoppingBag },
     { segment: "player", label: "Family", icon: Users },
   ] as const;
+  const index = tabs.findIndex((tab) => tab.segment === active);
+  // The icon's small bounce is for a tab the parent has just moved to, not for the one the app opened on.
+  const [openedOn, setOpenedOn] = useState<string | null>(active);
+  if (openedOn !== null && active !== openedOn) setOpenedOn(null);
+  const moved = openedOn === null;
   return (
     // A floating bar (28 Nov 2026, the owner's choice): a rounded card held clear of the screen's edges, the page
     // showing through the gap. The frame lets taps in the gap through to the page; only the bar takes them.
@@ -66,7 +71,18 @@ export function TabBar({
         aria-label="Main"
         className="pointer-events-auto mx-auto app-column rounded-[24px] border border-line bg-paper/95 px-1 py-1.5 shadow-card backdrop-blur"
       >
-        <ul className="grid grid-cols-5">
+        <ul className="relative grid grid-cols-5">
+          {/* The tab you're on: one soft green pill that slides to it (29 Nov 2026), under the icons. */}
+          {index >= 0 ? (
+            <li
+              aria-hidden
+              role="presentation"
+              className="pointer-events-none absolute top-1 left-0 grid h-8 w-1/5 place-items-center transition-transform duration-[420ms] ease-[cubic-bezier(.3,1.25,.5,1)] motion-reduce:transition-none"
+              style={{ transform: `translateX(${index * 100}%)` }}
+            >
+              <span className="h-8 w-14 rounded-pill bg-grass-tint" />
+            </li>
+          ) : null}
           {tabs.map(({ segment, label, icon: Icon }) => {
             const isActive = active === segment;
             return (
@@ -74,11 +90,11 @@ export function TabBar({
                 <Link
                   href={`/${segment}`}
                   aria-current={isActive ? "page" : undefined}
-                  className={`relative flex min-h-12 flex-col items-center gap-0.5 py-1 text-meta font-bold ${isActive ? "text-grass-text" : "text-ink-muted"}`}
+                  className={`relative flex min-h-12 flex-col items-center gap-0.5 py-1 text-meta font-bold transition-colors ${isActive ? "text-grass-text" : "text-ink-muted"}`}
                 >
-                  {/* The tab you're on: its icon sits in a soft green pill, and the label turns green. */}
+                  {/* The icon sits over the sliding pill, and the label turns green. */}
                   <span
-                    className={`grid h-8 w-14 place-items-center rounded-pill transition-colors ${isActive ? "bg-grass-tint" : ""}`}
+                    className={`grid h-8 w-14 place-items-center ${isActive && moved ? "animate-pop motion-reduce:animate-none" : ""}`}
                   >
                     {segment === "player" && photo ? (
                       // The child's photo as the Family tab, like a profile tab; a green ring on the tab you're on.
