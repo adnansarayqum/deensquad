@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useBackCloses } from "@/lib/client/back-closes";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, CalendarDays, ClipboardCheck, ClipboardList, FileText, House, Inbox, Megaphone, MoreHorizontal, HeartHandshake, PartyPopper, ShoppingBag, Star, UserCog, Users } from "lucide-react";
@@ -96,6 +97,18 @@ function TabBar({ items, isActive, label, unreadMessages }: { items: readonly It
   useEffect(() => {
     if (more.current) more.current.open = false;
   }, [path]);
+  // The phone's Back closes More and stays on the screen.
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    const d = more.current;
+    if (!d) return;
+    const onToggle = () => setMoreOpen(d.open);
+    d.addEventListener("toggle", onToggle);
+    return () => d.removeEventListener("toggle", onToggle);
+  }, []);
+  useBackCloses(moreOpen, () => {
+    if (more.current) more.current.open = false;
+  });
   // A tap outside the sheet or Escape closes it too.
   useEffect(() => {
     const close = (e: Event) => {

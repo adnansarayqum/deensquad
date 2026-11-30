@@ -329,3 +329,7 @@ dialog.sheet[open]::backdrop { background: rgba(15, 29, 20, 0.38); }
   .celebrate[data-celebrate] .celebrate-burst { display: none; }
   .foil { transform: none; transition: none; }
 }
+
+/* While a pop-up is open (a bottom sheet, the photo viewer) the screen behind it stays where it is: a finger on
+   the dimmed part doesn't scroll the page underneath (30 Nov 2026). */
+html:has(dialog[open]) { overflow: hidden; }

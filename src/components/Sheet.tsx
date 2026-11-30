@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useBackCloses } from "@/lib/client/back-closes";
 import { useTapShield } from "./TapShield";
 
 /** Drag the handle further than this and letting go closes the sheet. */
@@ -40,6 +41,8 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
   const move = (e: PointerEvent<HTMLButtonElement>) => {
     if (start.current !== null) setDrag(Math.max(0, e.clientY - start.current));
   };
+  // The phone's Back closes the sheet and stays on the screen.
+  useBackCloses(open, shut);
   const up = () => {
     if (start.current === null) return;
     start.current = null;

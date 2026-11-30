@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import "@fontsource/bebas-neue/400.css";
 import "@fontsource/dm-sans/400.css";
@@ -8,6 +9,7 @@ import "./globals.css";
 import { Analytics } from "@/components/observability/Analytics";
 import { MonitoringUser } from "@/components/observability/MonitoringUser";
 import { ClientErrorReporter } from "@/components/observability/ClientErrorReporter";
+import { Trail } from "@/components/Trail";
 import { getCurrentUser } from "@/lib/auth/session";
 import { analyticsConfig, SENTRY_CLIENT_ON } from "@/lib/observability/config";
 import { monitoringUser } from "@/lib/observability/user";
@@ -60,6 +62,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full bg-cream text-ink">
         {children}
+        <Suspense fallback={null}>
+          <Trail />
+        </Suspense>
         <ClientErrorReporter />
         {SENTRY_CLIENT_ON ? <SignedInMonitoringUser /> : null}
         {analytics ? <Analytics config={analytics} /> : null}

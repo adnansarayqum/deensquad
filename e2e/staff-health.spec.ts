@@ -61,3 +61,44 @@ test("a coach sees Club health for their groups but can't download the list", as
   expect((await page.request.get("/api/admin/health?tab=attendance&f=4")).status()).toBe(403);
   await coach.close();
 });
+
+test("back links go back to where you came from, at the same place; the phone's Back closes More", async ({ browser }) => {
+  test.skip(!existsSync(ADMIN_STATE), "run with parent-app.spec.ts: needs its saved admin sign-in");
+  const admin = await newContext(browser, { ...PHONE, storageState: ADMIN_STATE });
+  const page = await admin.newPage();
+  const back = page.locator("main a").first();
+
+  // Opened from the overview, a Club health list says so; opened cold, it names Club health.
+  await page.goto("/admin/health/parents?tab=payments&f=none");
+  await expect(back).toHaveText("← Club health");
+  await page.goto("/admin");
+  await page.getByRole("link", { name: /^Is everyone paying\?/ }).click();
+  await expect(page).toHaveURL(/\/admin\/health\/parents\?tab=payments/);
+  await expect(back).toHaveText("← Overview");
+  await back.click();
+  await expect(page).toHaveURL(/\/admin$/);
+
+  // A long list keeps its place: open a child far down Families, tap the back link, and the list is where it was.
+  await page.goto("/admin/families");
+  const child = page.locator('main ul a[href^="/admin/families/"]').nth(10);
+  await child.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(300);
+  await child.click();
+  await expect(page).toHaveURL(/\/admin\/families\/[0-9a-f-]{36}$/);
+  await expect(back).toHaveText("← Families");
+  await back.click();
+  await expect(page).toHaveURL(/\/admin\/families$/);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before - 60);
+
+  // More is a pop-up: the phone's Back closes it and stays on the screen, and leaves nothing behind in history.
+  const tabs = page.getByRole("navigation", { name: "Club admin" });
+  await tabs.getByText("More", { exact: true }).click();
+  await expect(tabs.getByRole("link", { name: /^Sessions/ })).toBeVisible();
+  // Its history entry is added a moment after it opens (the menu opens without JavaScript; the entry needs it).
+  await expect.poll(() => page.evaluate(() => (history.state as { layer?: number } | null)?.layer)).toBe(1);
+  await page.goBack();
+  await expect(tabs.getByRole("link", { name: /^Sessions/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/families$/);
+  await admin.close();
+});

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { ChevronDown } from "lucide-react";
 
 /**
@@ -24,9 +24,7 @@ export function PageHeader({
   return (
     <div className="flex flex-col gap-3">
       {back ? (
-        <Link href={back.href} className="inline-flex min-h-11 items-center self-start text-small font-bold text-grass-text">
-          ← {back.label}
-        </Link>
+        <BackLink href={back.href} label={back.label} before="← " className="inline-flex min-h-12 items-center self-start text-small font-bold text-grass-text" />
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-col gap-1">

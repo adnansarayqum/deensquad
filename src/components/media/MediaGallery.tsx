@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Play, X } from "lucide-react";
 import type { MediaItem } from "@/lib/media/data";
 import { durationText } from "@/lib/media/limits";
 import { useTapShield } from "@/components/TapShield";
+import { useBackCloses } from "@/lib/client/back-closes";
 
 // Pictures and videos on a news post, a session or a message. One picture fills the width; one video plays where it
 // is (nothing downloads until play is tapped); several make a grid of up to four (the fourth says "+3") that opens a
@@ -115,6 +116,8 @@ function Viewer({ items, start, label, onClose }: { items: MediaItem[]; start: n
     const was = document.activeElement as HTMLElement | null;
     return () => was?.focus?.();
   }, []);
+  // The phone's Back closes the viewer and stays on the screen.
+  useBackCloses(true, () => dialog.current?.close());
 
   return (
     <dialog
