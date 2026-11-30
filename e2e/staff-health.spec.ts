@@ -31,9 +31,9 @@ test("an admin goes from a Club health number to the names, a chat and a message
   await page.screenshot({ path: "e2e/.results/screens/club-health-list.png" });
 
   // The other lists are a tap away, and a list can be messaged as one post with its families chosen.
-  await page.getByRole("link", { name: "Payments" }).click();
+  await page.getByRole("navigation", { name: "Show by" }).getByRole("link", { name: "Paying" }).click();
   await expect(page).toHaveURL(/tab=payments/);
-  await page.getByRole("link", { name: /^No plan \d+$/ }).click();
+  await page.getByRole("link", { name: /^No plan: \d+$/ }).click();
   await expect(page).toHaveURL(/tab=payments&f=none/);
   const message = page.getByRole("link", { name: /^Message (this family|these \d+ families)$/ });
   await message.click();
@@ -56,7 +56,9 @@ test("a coach sees Club health for their groups but can't download the list", as
   const coach = await newContext(browser, { ...PHONE, storageState: COACH_STATE });
   const page = await coach.newPage();
   await page.goto("/admin/health/parents?tab=attendance&f=4");
-  await expect(page.getByRole("heading", { name: "Behind the numbers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Is anyone drifting away?", level: 1 })).toBeVisible();
+  // The attendance tab opens on "3 or more"; each chip's count is in its name, apart from its words.
+  await expect(page.getByRole("link", { name: /^3 or more: \d+$/ })).toHaveAttribute("href", /f=3plus/);
   await expect(page.getByRole("link", { name: "Download this list as a spreadsheet" })).toHaveCount(0);
   expect((await page.request.get("/api/admin/health?tab=attendance&f=4")).status()).toBe(403);
   await coach.close();

@@ -930,7 +930,7 @@ test("admin dashboard: a computer gets the sidebar, four questions, the families
     await expect(callFirst.getByRole("link", { name: /^Message (all \d+ families|this family|them again)$/ })).toHaveAttribute("href", "/admin/news?fromList=attendance%3A3plus#post-message");
     const list = await page.context().newPage();
     await list.goto("/admin/health/parents?tab=attendance&f=3plus");
-    await expect(list.getByRole("heading", { level: 2 })).toHaveText(new RegExp(`^${away} (child|children) missed the last 3 sessions or more$`));
+    await expect(list.getByRole("heading", { level: 2 })).toHaveText(new RegExp(`^${away} (child|children) (has|have) missed 3 or more sessions in a row$`));
     await list.close();
   } else {
     await expect(callFirst.getByText("Nobody has missed 3 sessions in a row.")).toBeVisible();

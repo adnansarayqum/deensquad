@@ -69,7 +69,8 @@ export const TAB_LABELS: Record<Tab, string> = { messages: "Messages", notificat
 export const FILTERS = {
   messages: ["none", "seen", "read"],
   notifications: ["off", "on", "notin"],
-  attendance: ["2", "3", "4", "3plus"],
+  // "3 or more" first: it's the overview's "drifting away" list, and the one this tab opens on.
+  attendance: ["3plus", "2", "3", "4"],
   payments: ["monthly", "payg", "overdue", "none"],
 } as const satisfies Record<Tab, readonly string[]>;
 
@@ -90,6 +91,26 @@ const FILTER_LABELS: Record<string, string> = {
   "payments:none": "No plan",
 };
 export const filterLabel = (tab: Tab, filter: string) => FILTER_LABELS[`${tab}:${filter}`] ?? filter;
+
+/** The list page's filter chips, short because the heading says the rest ("…in a row"). */
+const CHIP_LABELS: Record<string, string> = {
+  "attendance:3plus": "3 or more",
+  "attendance:2": "Only 2",
+  "attendance:3": "Only 3",
+  "attendance:4": "4 or more",
+};
+export const chipLabel = (tab: Tab, filter: string) => CHIP_LABELS[`${tab}:${filter}`] ?? filterLabel(tab, filter);
+
+/** The list page's tabs: one word each, so all four sit side by side on a phone. */
+export const TAB_SHORT: Record<Tab, string> = { messages: "Reading", notifications: "Reach", attendance: "Coming", payments: "Paying" };
+
+/** The list page's title for each tab: the overview's question for it, so the two read as one. */
+export const TAB_QUESTIONS: Record<Tab, string> = {
+  messages: "Are families reading?",
+  notifications: "Can we reach parents?",
+  attendance: "Is anyone drifting away?",
+  payments: "Is everyone paying?",
+};
 
 export function readTab(value: unknown): Tab {
   return TABS.find((t) => t === value) ?? "messages";
@@ -283,13 +304,13 @@ export function listHeading(facts: HealthFacts, tab: Tab, filter: string, n: num
     case "notifications:notin":
       return `${fam} ${verb} never signed in`;
     case "attendance:2":
-      return `${child} missed the last 2 sessions`;
+      return `${child} ${verb} missed 2 sessions in a row`;
     case "attendance:3":
-      return `${child} missed the last 3 sessions`;
+      return `${child} ${verb} missed 3 sessions in a row`;
     case "attendance:4":
-      return `${child} missed the last 4 sessions or more`;
+      return `${child} ${verb} missed 4 or more sessions in a row`;
     case "attendance:3plus":
-      return `${child} missed the last 3 sessions or more`;
+      return `${child} ${verb} missed 3 or more sessions in a row`;
     case "payments:monthly":
       return `${child} on the monthly plan`;
     case "payments:payg":

@@ -113,7 +113,7 @@ describe("club health, the pure parts", () => {
     const f = facts([family({ id: "a", name: "A" }), family({ id: "b", name: "B", parents: [parent({ lastOpened: "2026-10-01" })] }), family({ id: "c", name: "C", parents: [parent({ lastOpened: null })] })]);
     expect(healthRows(f, "messages", "none").map((r) => r.title)).toEqual(["C", "B", "A"]);
     expect(listHeading(f, "messages", "none", 3)).toBe("3 families saw none of this week's posts");
-    expect(listHeading(f, "attendance", "4", 1)).toBe("1 child missed the last 4 sessions or more");
+    expect(listHeading(f, "attendance", "4", 1)).toBe("1 child has missed 4 or more sessions in a row");
   });
 
   it("picks what's worth doing, and says nothing when all is well", () => {
@@ -131,7 +131,8 @@ describe("club health, the pure parts", () => {
     expect(readTab("payments")).toBe("payments");
     expect(readTab("'; drop table")).toBe("messages");
     expect(readFilter("attendance", "3")).toBe("3");
-    expect(readFilter("attendance", "none")).toBe("2");
+    // The attendance tab opens on "3 or more", the overview's drifting-away list.
+    expect(readFilter("attendance", "none")).toBe("3plus");
     const f = facts([family({ parents: [parent(), parent({ id: "p2", name: "Adnan Sample", phone: null })] })]);
     const sheet = healthSheet(healthRows(f, "messages", "none"));
     expect(sheet).toHaveLength(3);

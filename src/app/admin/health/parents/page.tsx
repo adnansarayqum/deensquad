@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MessageSquare, Phone } from "lucide-react";
+import { MessageCircle, MessageSquare, Phone } from "lucide-react";
 import { PageHeader } from "@/components/admin/bits";
-import { FILTERS, TABS, TAB_LABELS, countHealth, filterLabel, healthRows, listDraft, listHeading, loadHealth, readFilter, readTab, type HealthCounts, type Tab } from "@/lib/admin/health";
+import { FILTERS, TABS, TAB_QUESTIONS, TAB_SHORT, chipLabel, countHealth, healthRows, listDraft, listHeading, loadHealth, readFilter, readTab, type HealthCounts, type Tab } from "@/lib/admin/health";
 import { coachLimit, requireStaff } from "@/lib/auth/session";
 import { AGE_GROUPS } from "@/lib/domain";
 import { asUser } from "@/lib/db";
 import { dialable } from "@/lib/validate";
 
 export const metadata: Metadata = { title: "Club health: who" };
+
+const ROUND = "grid h-12 w-12 shrink-0 place-items-center rounded-pill border border-line bg-paper text-ink hover:bg-cream";
 
 const SHOWN = 60;
 const FACT: Record<string, string> = { warn: "bg-orange-tint text-kit-orange", ok: "bg-grass-tint text-grass-text", plain: "bg-fill text-ink" };
@@ -50,35 +52,54 @@ export default async function HealthParentsPage({ searchParams }: PageProps<"/ad
 
   return (
     <div className="flex flex-col gap-4 lg:max-w-3xl">
-      <PageHeader back={{ href: group ? `/admin/health?group=${group}` : "/admin/health", label: "Club health" }} title="Behind the numbers" subtitle={group ? `${group} only.` : undefined}>
-        <nav aria-label="Show by" className="grid grid-cols-2 gap-1 rounded-web bg-fill p-1 sm:grid-cols-4">
+      <PageHeader back={{ href: group ? `/admin/health?group=${group}` : "/admin/health", label: "Club health" }} title={TAB_QUESTIONS[tab]} subtitle={group ? `${group} only.` : undefined}>
+        {/* One row: four one-word tabs fit a phone side by side. */}
+        <nav aria-label="Show by" className="grid grid-cols-4 gap-1 rounded-web bg-fill p-1">
           {TABS.map((t) => (
             <Link
               key={t}
               href={q(t, FILTERS[t][0])}
               aria-current={t === tab ? "page" : undefined}
-              className={`grid min-h-12 place-items-center rounded-dash px-2 text-small font-bold ${t === tab ? "bg-paper text-ink shadow-card" : "text-ink-muted"}`}
+              className={`grid min-h-12 min-w-0 place-items-center rounded-dash px-1 text-center text-small font-bold break-words ${t === tab ? "bg-paper text-ink shadow-card" : "text-ink-muted"}`}
             >
-              {TAB_LABELS[t]}
+              {TAB_SHORT[t]}
             </Link>
           ))}
         </nav>
         <nav aria-label="Which" className="flex flex-wrap gap-2">
-          {FILTERS[tab].map((f) => (
-            <Link
-              key={f}
-              href={q(tab, f)}
-              aria-current={f === filter ? "page" : undefined}
-              className={`inline-flex min-h-12 items-center rounded-pill border px-4 text-small font-bold ${f === filter ? "border-pitch bg-pitch text-on-pitch" : "border-line bg-paper text-ink"}`}
-            >
-              {filterLabel(tab, f)} {countFor(counts, tab, f)}
-            </Link>
-          ))}
+          {FILTERS[tab].map((f) => {
+            const on = f === filter;
+            const n = countFor(counts, tab, f);
+            return (
+              <Link
+                key={f}
+                href={q(tab, f)}
+                aria-current={on ? "page" : undefined}
+                aria-label={`${chipLabel(tab, f)}: ${n}`}
+                className={`inline-flex min-h-12 items-center gap-2 rounded-pill border pr-1.5 pl-3.5 text-small font-bold ${on ? "border-pitch bg-pitch text-on-pitch" : "border-line bg-paper text-ink"}`}
+              >
+                {chipLabel(tab, f)}
+                {/* The count in its own bubble, so "Only 2" and 9 never read as "29". */}
+                <span aria-hidden className={`grid h-8 min-w-8 place-items-center rounded-pill px-2 text-meta tabular-nums ${on ? "bg-paper text-ink" : "bg-fill text-ink"}`}>
+                  {n}
+                </span>
+              </Link>
+            );
+          })}
         </nav>
       </PageHeader>
 
-      <h2 className="text-subhead font-bold">{rows.length ? listHeading(facts, tab, filter, rows.length) : "Nobody here."}</h2>
-      {tab === "attendance" ? <p className="-mt-2 text-small text-ink-muted">Sessions in a row, counting only ones where their group&rsquo;s register was taken.</p> : null}
+      <div className="flex flex-col gap-1">
+        <h2 className="text-subhead font-bold">{rows.length ? listHeading(facts, tab, filter, rows.length) : "Nobody here."}</h2>
+        {rows.length && (tab === "attendance" || tab === "payments") && families !== rows.length ? (
+          <p className="text-small text-ink-muted">
+            {families === 1 ? "All in 1 family." : `From ${families} families.`}
+            {tab === "attendance" ? " Only sessions where their group\u2019s register was taken count." : ""}
+          </p>
+        ) : tab === "attendance" && rows.length ? (
+          <p className="text-small text-ink-muted">Only sessions where their group&rsquo;s register was taken count.</p>
+        ) : null}
+      </div>
 
       {bulk ? (
         <div className="flex flex-col gap-1 rounded-app border border-line bg-paper p-3">
@@ -116,22 +137,15 @@ export default async function HealthParentsPage({ searchParams }: PageProps<"/ad
             <p className="text-small text-ink-muted">{r.detail}</p>
             <div className="flex flex-col gap-2">
               {r.parents.map((p) => (
-                <div key={p.id} className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 basis-full truncate text-small font-bold sm:basis-32">{p.name}</span>
+                <div key={p.id} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-small font-bold">{p.name}</span>
                   {p.phone ? (
                     <>
-                      <a
-                        href={`https://wa.me/${dialable(p.phone)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`WhatsApp ${p.name}`}
-                        className="inline-flex min-h-12 items-center gap-1.5 rounded-web bg-grass px-3.5 text-small font-bold text-on-grass"
-                      >
-                        WhatsApp
+                      <a href={`https://wa.me/${dialable(p.phone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${p.name}`} className={ROUND}>
+                        <MessageCircle aria-hidden size={20} />
                       </a>
-                      <a href={`tel:${p.phone.replace(/\s/g, "")}`} aria-label={`Call ${p.name}`} className="inline-flex min-h-12 items-center gap-1.5 rounded-web border border-line bg-paper px-3.5 text-small font-bold text-ink">
-                        <Phone aria-hidden size={16} />
-                        Call
+                      <a href={`tel:${p.phone.replace(/\s/g, "")}`} aria-label={`Call ${p.name}`} className={ROUND}>
+                        <Phone aria-hidden size={20} />
                       </a>
                     </>
                   ) : (
