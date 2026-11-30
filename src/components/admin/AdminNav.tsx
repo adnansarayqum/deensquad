@@ -11,11 +11,11 @@ import { ICON_STROKE } from "@/components/ui";
 export const STAFF_NAV = [
   { href: "/admin", label: "Overview", exact: true, tab: true, icon: House, section: "Today", also: ["/admin/assistant", "/admin/app-use"] },
   { href: "/coach", label: "Register", exact: true, tab: true, icon: ClipboardCheck, section: "Today" },
-  { href: "/admin/health", label: "Club health", icon: Activity, hint: "Who's reading, coming and paying", section: "Today" },
+  { href: "/admin/health", label: "Club health", icon: Activity, section: "Today" },
   { href: "/admin/families", label: "Families", tab: true, icon: Users, section: "Families and messages" },
   { href: "/admin/messages", label: "Inbox", tab: true, icon: Inbox, section: "Families and messages" },
-  { href: "/admin/news", label: "Announcements", icon: Megaphone, hint: "Posts to many families", section: "Families and messages" },
-  { href: "/admin/sessions", label: "Sessions", icon: CalendarDays, hint: "Add, edit, cancel", section: "Training" },
+  { href: "/admin/news", label: "Announcements", icon: Megaphone, section: "Families and messages" },
+  { href: "/admin/sessions", label: "Sessions", icon: CalendarDays, section: "Training" },
   { href: "/coach/plans", label: "Plans", icon: ClipboardList, section: "Training" },
   { href: "/coach/practice", label: "Practice sheets", icon: FileText, section: "Training" },
   // Ratings (/coach/ratings) are reached from Points and stars, so it stays lit there.
@@ -177,23 +177,27 @@ function TabBar({ items, isActive, label, unreadMessages }: { items: readonly It
               </span>
               <span className="max-w-full truncate px-0.5 max-[239px]:sr-only">More</span>
             </summary>
-            {/* The scrim is behind the sheet; tapping it closes More (the pointerdown listener). */}
-            <div aria-hidden className="fixed inset-0 -z-10 bg-pitch-deep/45" />
-            <div className="fixed inset-x-0 bottom-[var(--staff-bar-height,72px)] max-h-[70dvh] overflow-y-auto rounded-t-[22px] bg-paper px-4 pt-2 pb-3 shadow-card">
-              <ul className="mx-auto flex max-w-[480px] flex-col">
+            {/* The scrim is behind the sheet and stops above the tab bar, so the bar stays as it was; tapping the
+                scrim closes More (the pointerdown listener). */}
+            <div aria-hidden className="fixed inset-x-0 top-0 bottom-[var(--staff-bar-height,72px)] -z-10 bg-pitch-deep/45" />
+            {/* A grid of tiles, not a long list: ten rows with hints ran past the screen at large text sizes (30 Nov
+                2026, the owner's screenshot), and every item should be on screen at once. */}
+            <div className="fixed inset-x-0 bottom-[var(--staff-bar-height,72px)] max-h-[75dvh] overflow-y-auto rounded-t-[22px] border-t border-line bg-paper px-3 pt-3 pb-3 shadow-card">
+              <ul className="mx-auto grid max-w-[480px] grid-cols-3 gap-2">
                 {rest.map((item) => {
                   const on = isActive(item);
                   const Icon = item.icon;
                   return (
-                    <li key={item.href} className="border-b border-line last:border-0">
+                    <li key={item.href}>
                       <Link
                         href={item.href}
                         aria-current={on ? "page" : undefined}
-                        className={`flex min-h-13 items-center gap-3 py-2 text-body font-bold ${on ? "text-grass-text" : "text-ink"}`}
+                        className={`flex h-full min-h-20 flex-col items-center justify-center gap-1.5 rounded-web px-1 py-2 text-center text-small leading-tight font-bold ${
+                          on ? "bg-grass-tint text-grass-text" : "bg-fill text-ink"
+                        }`}
                       >
                         <Icon aria-hidden size={24} className="shrink-0 text-grass-text" />
-                        <span>{item.label}</span>
-                        {"hint" in item ? <span className="ml-auto text-right text-small font-normal text-ink-muted">{item.hint}</span> : null}
+                        <span className="break-words">{item.label}</span>
                       </Link>
                     </li>
                   );
