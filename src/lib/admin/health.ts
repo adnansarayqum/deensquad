@@ -66,12 +66,14 @@ export const TABS = ["messages", "notifications", "attendance", "payments"] as c
 export type Tab = (typeof TABS)[number];
 export const TAB_LABELS: Record<Tab, string> = { messages: "Messages", notifications: "Notifications", attendance: "Attendance", payments: "Payments" };
 
+// Each tab's filters, most worrying first (the first is where the tab opens). Apart from attendance's "3plus", which
+// is its three stages below together (the overview's "drifting away"), they don't overlap: every child or family is
+// in exactly one.
 export const FILTERS = {
   messages: ["none", "seen", "read"],
-  notifications: ["off", "on", "notin"],
-  // "3 or more" first: it's the overview's "drifting away" list, and the one this tab opens on.
-  attendance: ["3plus", "2", "3", "4"],
-  payments: ["monthly", "payg", "overdue", "none"],
+  notifications: ["off", "notin", "on"],
+  attendance: ["3plus", "never", "quiet", "drift", "slip"],
+  payments: ["overdue", "none", "check", "payg", "monthly"],
 } as const satisfies Record<Tab, readonly string[]>;
 
 const FILTER_LABELS: Record<string, string> = {
@@ -81,10 +83,12 @@ const FILTER_LABELS: Record<string, string> = {
   "notifications:off": "Off",
   "notifications:on": "On",
   "notifications:notin": "Not on the app",
-  "attendance:2": "Missed 2",
-  "attendance:3": "Missed 3",
-  "attendance:4": "Missed 4 or more",
-  "attendance:3plus": "Missed 3 or more",
+  "attendance:3plus": "All drifting away",
+  "attendance:never": "Not been this season",
+  "attendance:quiet": "Gone quiet",
+  "attendance:drift": "Drifting",
+  "attendance:slip": "Early warning",
+  "payments:check": "Says set up, to check",
   "payments:monthly": "Monthly plan",
   "payments:payg": "Pay as you go",
   "payments:overdue": "Overdue",
@@ -92,14 +96,36 @@ const FILTER_LABELS: Record<string, string> = {
 };
 export const filterLabel = (tab: Tab, filter: string) => FILTER_LABELS[`${tab}:${filter}`] ?? filter;
 
-/** The list page's filter chips, short because the heading says the rest ("…in a row"). */
+/** The list page's filter chips: a word for each stage, not a number, so a count beside it can't be misread. */
 const CHIP_LABELS: Record<string, string> = {
-  "attendance:3plus": "3 or more",
-  "attendance:2": "Only 2",
-  "attendance:3": "Only 3",
-  "attendance:4": "4 or more",
+  "attendance:3plus": "All drifting",
+  "attendance:never": "Not been yet",
+  "payments:check": "To check",
+  "notifications:notin": "Not on the app",
+  "messages:seen": "Saw some",
 };
 export const chipLabel = (tab: Tab, filter: string) => CHIP_LABELS[`${tab}:${filter}`] ?? filterLabel(tab, filter);
+
+/** One line under the chips saying who is in the chosen filter, so nobody has to guess what a stage means. */
+const MEANINGS: Record<string, string> = {
+  "messages:none": "Didn't open any of the club's recent posts in the app.",
+  "messages:seen": "Had the posts on screen but didn't read them all.",
+  "messages:read": "Read every recent post.",
+  "notifications:off": "On the app with notifications off, so news like a cancelled session reaches them only when they next open it.",
+  "notifications:notin": "Never signed in to the app, so they get emails only.",
+  "notifications:on": "A notification reaches at least one parent.",
+  "attendance:3plus": "Everyone who has missed 3 or more sessions in a row: not been yet, gone quiet and drifting together.",
+  "attendance:never": "Joined, but haven't come to a session this season.",
+  "attendance:quiet": "Came earlier this season, then missed 5 or more in a row. The most likely to have left.",
+  "attendance:drift": "Came earlier this season, then missed 3 or 4 in a row.",
+  "attendance:slip": "Missed the last 2. A friendly word now usually brings them back.",
+  "payments:overdue": "Their monthly plan has a missed payment.",
+  "payments:none": "Haven't chosen the monthly plan or paying at the gate yet.",
+  "payments:check": "Their parent says the monthly plan is set up. Check it's there, then mark it on their page.",
+  "payments:payg": "Pay at the gate each session.",
+  "payments:monthly": "On the monthly plan.",
+};
+export const filterMeaning = (tab: Tab, filter: string) => MEANINGS[`${tab}:${filter}`] ?? null;
 
 /** The list page's tabs: one word each, so all four sit side by side on a phone. */
 export const TAB_SHORT: Record<Tab, string> = { messages: "Reading", notifications: "Reach", attendance: "Coming", payments: "Paying" };
@@ -166,16 +192,25 @@ export function notifyState(f: HealthFamily): NotifyState {
   return f.parents.some((p) => p.notificationsOn) ? "on" : "off";
 }
 
-export type PayState = "monthly" | "payg" | "overdue" | "none";
+export type PayState = "overdue" | "none" | "check" | "payg" | "monthly";
 export function payState(payment: string): PayState {
-  if (payment === "active" || payment === "self_reported") return "monthly";
+  if (payment === "active") return "monthly";
+  if (payment === "self_reported") return "check";
   if (payment === "pay_as_you_go") return "payg";
   return payment === "overdue" ? "overdue" : "none";
 }
 
-/** 2, 3 or 4 (four or more) sessions missed in a row; null below two. */
-export function awayBucket(missed: number): "2" | "3" | "4" | null {
-  return missed >= 4 ? "4" : missed === 3 ? "3" : missed === 2 ? "2" : null;
+export type AwayStage = "never" | "quiet" | "drift" | "slip";
+/**
+ * Where a child is on the way out, from the sessions they've missed in a row: the last 2 (early warning), 3 or 4
+ * after coming earlier (drifting), 5 or more after coming earlier (gone quiet), or 3 or more without coming once
+ * this season (not been yet). Null below 2.
+ */
+export function awayStage(c: { missed: number; lastHere: string | null }): AwayStage | null {
+  if (c.missed < 2) return null;
+  if (c.missed === 2) return "slip";
+  if (!c.lastHere) return "never";
+  return c.missed >= 5 ? "quiet" : "drift";
 }
 
 export type HealthCounts = {
@@ -183,9 +218,9 @@ export type HealthCounts = {
   children: number;
   messages: Record<MessageState, number> & { reached: number };
   notifications: Record<NotifyState, number>;
-  /** "3plus" is 3 and 4 together: the children the overview calls drifting. */
-  attendance: Record<"2" | "3" | "4" | "3plus", number>;
-  payments: Record<PayState, number> & { toCheck: number };
+  /** "3plus" is never, quiet and drift together: the children the overview calls drifting away. */
+  attendance: Record<AwayStage | "3plus", number>;
+  payments: Record<PayState, number>;
 };
 
 export function countHealth(facts: HealthFacts): HealthCounts {
@@ -194,8 +229,8 @@ export function countHealth(facts: HealthFacts): HealthCounts {
     children: 0,
     messages: { none: 0, seen: 0, read: 0, reached: 0 },
     notifications: { on: 0, off: 0, notin: 0 },
-    attendance: { "2": 0, "3": 0, "4": 0, "3plus": 0 },
-    payments: { monthly: 0, payg: 0, overdue: 0, none: 0, toCheck: 0 },
+    attendance: { never: 0, quiet: 0, drift: 0, slip: 0, "3plus": 0 },
+    payments: { overdue: 0, none: 0, check: 0, payg: 0, monthly: 0 },
   };
   for (const f of facts.families) {
     const m = messageState(f);
@@ -206,11 +241,10 @@ export function countHealth(facts: HealthFacts): HealthCounts {
     counts.notifications[notifyState(f)] += 1;
     for (const c of f.children) {
       counts.children += 1;
-      const away = awayBucket(c.missed);
+      const away = awayStage(c);
       if (away) counts.attendance[away] += 1;
       if (c.missed >= 3) counts.attendance["3plus"] += 1;
       counts.payments[payState(c.payment)] += 1;
-      if (c.payment === "self_reported") counts.payments.toCheck += 1;
     }
   }
   return counts;
@@ -261,7 +295,7 @@ export function healthRows(facts: HealthFacts, tab: Tab, filter: string): Health
     } else {
       for (const c of f.children) {
         const pay = payState(c.payment);
-        if (tab === "attendance" ? (filter === "3plus" ? c.missed < 3 : awayBucket(c.missed) !== filter) : pay !== filter) continue;
+        if (tab === "attendance" ? (filter === "3plus" ? c.missed < 3 : awayStage(c) !== filter) : pay !== filter) continue;
         const where = c.lastHere ? `Last here ${shortDay(c.lastHere)}` : "Not here yet this season";
         rows.push({
           ...base(f),
@@ -270,7 +304,7 @@ export function healthRows(facts: HealthFacts, tab: Tab, filter: string): Health
           title: `${c.firstName} ${c.lastName}`,
           sub: `${c.group} · ${f.name}`,
           fact: tab === "attendance" ? where : (PAY_WORDS[c.payment] ?? "No plan"),
-          tone: tab === "attendance" ? (c.missed >= 3 ? "warn" : "plain") : pay === "monthly" && c.payment === "active" ? "ok" : pay === "overdue" || pay === "none" ? "warn" : "plain",
+          tone: tab === "attendance" ? (c.missed >= 3 ? "warn" : "plain") : pay === "monthly" ? "ok" : pay === "overdue" || pay === "none" ? "warn" : "plain",
           detail:
             tab === "attendance"
               ? `Missed the last ${c.missed} sessions. ${PAY_WORDS[c.payment] ?? "No plan"}. ${openedWords(f, facts.today)}.`
@@ -303,14 +337,18 @@ export function listHeading(facts: HealthFacts, tab: Tab, filter: string, n: num
       return `${fam} ${verb} notifications on`;
     case "notifications:notin":
       return `${fam} ${verb} never signed in`;
-    case "attendance:2":
-      return `${child} ${verb} missed 2 sessions in a row`;
-    case "attendance:3":
-      return `${child} ${verb} missed 3 sessions in a row`;
-    case "attendance:4":
-      return `${child} ${verb} missed 4 or more sessions in a row`;
     case "attendance:3plus":
       return `${child} ${verb} missed 3 or more sessions in a row`;
+    case "attendance:never":
+      return `${child} ${n === 1 ? "hasn't" : "haven't"} been to a session this season`;
+    case "attendance:quiet":
+      return `${child} ${verb} gone quiet: 5 or more sessions missed in a row`;
+    case "attendance:drift":
+      return `${child} ${verb} missed 3 or 4 sessions in a row`;
+    case "attendance:slip":
+      return `${child} ${verb} missed the last 2 sessions`;
+    case "payments:check":
+      return `${child} with a plan to check`;
     case "payments:monthly":
       return `${child} on the monthly plan`;
     case "payments:payg":
@@ -327,12 +365,14 @@ export function listDraft(tab: Tab, filter: string): { title: string; body: stri
   switch (`${tab}:${filter}`) {
     case "messages:none":
       return { title: "Please check the club app", body: "Assalamu alaikum. There are posts from the club in the app that you may have missed. Please open the app and have a look." };
-    case "attendance:2":
+    case "attendance:slip":
       return { title: "We've missed you at training", body: "Assalamu alaikum. We've missed you at training the last two sessions. Is everything all right? Reply here if we can help with anything." };
-    case "attendance:3":
+    case "attendance:drift":
     case "attendance:3plus":
       return { title: "Checking in", body: "Assalamu alaikum. We haven't seen you at the last three sessions and wanted to check in. Reply here if there's anything we can do to help." };
-    case "attendance:4":
+    case "attendance:never":
+      return { title: "Coming to training", body: "Assalamu alaikum. We haven't seen you at training yet this season and wanted to check in. The details are in the app under Sessions. Reply here if we can help with anything." };
+    case "attendance:quiet":
       return { title: "We'd love to have you back", body: "Assalamu alaikum. It's been a while since we saw you at training, and we'd love to have you back. Reply here and let us know how things are." };
     case "payments:overdue":
       return { title: "Your monthly plan", body: "Assalamu alaikum. Your monthly plan with the club shows as overdue. Could you check it, or reply here if something has changed?" };
@@ -360,14 +400,15 @@ export function healthActions(facts: HealthFacts, counts: HealthCounts): HealthA
       link: "See who",
     });
   }
-  const gone = facts.families.flatMap((f) => f.children).filter((c) => c.missed >= 4);
+  const gone = facts.families.flatMap((f) => f.children).filter((c) => { const s = awayStage(c); return s === "quiet" || s === "never"; });
   const paying = gone.filter((c) => c.payment === "active").length;
   if (gone.length) {
+    const quiet = gone.filter((c) => awayStage(c) === "quiet").length;
     actions.push({
       weight: gone.length * 4,
-      text: `${plural(gone.length, "child", "children")} ${gone.length === 1 ? "has" : "have"} missed 4 sessions or more`,
+      text: `${plural(gone.length, "child", "children")} ${gone.length === 1 ? "has" : "have"} gone quiet or not been this season`,
       detail: paying ? `${paying} ${paying === 1 ? "is" : "are"} still on a monthly plan: a family that pays and doesn't come often leaves next. A call now is easier than winning them back.` : "A call now is easier than winning them back.",
-      href: list("attendance", "4"),
+      href: list("attendance", quiet >= gone.length - quiet ? "quiet" : "never"),
       link: "See who",
     });
   }
@@ -409,7 +450,7 @@ export function healthActions(facts: HealthFacts, counts: HealthCounts): HealthA
 export function healthInsights(facts: HealthFacts, counts: HealthCounts): Record<Tab, string | null> {
   const m = counts.messages;
   const sawSome = m.seen + m.read;
-  const gone = facts.families.flatMap((f) => f.children).filter((c) => c.missed >= 4);
+  const gone = facts.families.flatMap((f) => f.children).filter((c) => { const s = awayStage(c); return s === "quiet" || s === "never"; });
   const paying = gone.filter((c) => c.payment === "active").length;
   const quiet = facts.families.filter((f) => notifyState(f) === "off" && messageState(f) === "none").length;
   return {
@@ -422,12 +463,12 @@ export function healthInsights(facts: HealthFacts, counts: HealthCounts): Record
             ? `${plural(m.none, "family", "families")} saw nothing. Everyone else read every post.`
             : "Every family read every post.",
     notifications: counts.notifications.off ? (quiet ? `${quiet} of the ${counts.notifications.off} with notifications off also saw none of the posts.` : "Families with notifications off see posts only when they next open the app.") : null,
-    attendance: gone.length ? (paying ? `${paying} of the ${gone.length} who've missed 4 or more ${paying === 1 ? "is" : "are"} still paying monthly. They may be about to leave.` : `${plural(gone.length, "child", "children")} ${gone.length === 1 ? "has" : "have"} been away for 4 sessions or more.`) : null,
+    attendance: gone.length ? (paying ? `${paying} of the ${gone.length} who've gone quiet or not been yet ${paying === 1 ? "is" : "are"} still paying monthly. They may be about to leave.` : `${plural(gone.length, "child", "children")} ${gone.length === 1 ? "has" : "have"} gone quiet or not been this season.`) : null,
     payments:
       facts.unpaid.visits > 0
         ? `${plural(facts.unpaid.visits, "visit")} in the last 4 weeks by pay-as-you-go children ${facts.unpaid.visits === 1 ? "has" : "have"} no payment recorded.`
-        : counts.payments.toCheck
-          ? `${plural(counts.payments.toCheck, "family says", "families say")} a plan is set up and ${counts.payments.toCheck === 1 ? "is" : "are"} waiting for the club to check.`
+        : counts.payments.check
+          ? `${plural(counts.payments.check, "child's parent says", "children's parents say")} a plan is set up and ${counts.payments.check === 1 ? "is" : "are"} waiting for the club to check.`
           : null,
   };
 }

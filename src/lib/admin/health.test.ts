@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { testDatabase } from "../../../test/db";
 import { DEV_EMAILS, DEV_IDS } from "../db/dev-seed";
 import { AGE_GROUPS } from "../domain";
-import { awayBucket, countHealth, healthActions, healthRows, healthSheet, listHeading, loadHealth, messageState, notifyState, payState, readFilter, readTab, type HealthFacts, type HealthFamily } from "./health";
+import { FILTERS, awayStage, countHealth, healthActions, healthRows, healthSheet, listHeading, loadHealth, messageState, notifyState, payState, readFilter, readTab, type HealthFacts, type HealthFamily } from "./health";
 
 // Club health: families for reading and notifications, children for attendance and payments, read from what the app
 // already records. The counts on the page are the lengths of the lists they open.
@@ -46,11 +46,12 @@ describe("club health", () => {
     expect(counts.messages.none + counts.messages.seen + counts.messages.read).toBe(counts.messages.reached);
     for (const f of ["none", "seen", "read"] as const) expect(healthRows(facts, "messages", f)).toHaveLength(counts.messages[f]);
     for (const f of ["on", "off", "notin"] as const) expect(healthRows(facts, "notifications", f)).toHaveLength(counts.notifications[f]);
-    for (const f of ["2", "3", "4", "3plus"] as const) expect(healthRows(facts, "attendance", f)).toHaveLength(counts.attendance[f]);
-    expect(counts.attendance["3plus"]).toBe(counts.attendance["3"] + counts.attendance["4"]);
-    for (const f of ["monthly", "payg", "overdue", "none"] as const) expect(healthRows(facts, "payments", f)).toHaveLength(counts.payments[f]);
+    for (const f of FILTERS.attendance) expect(healthRows(facts, "attendance", f)).toHaveLength(counts.attendance[f]);
+    // "All drifting" is exactly the three stages past the early warning.
+    expect(counts.attendance["3plus"]).toBe(counts.attendance.never + counts.attendance.quiet + counts.attendance.drift);
+    for (const f of FILTERS.payments) expect(healthRows(facts, "payments", f)).toHaveLength(counts.payments[f]);
     expect(counts.notifications.on + counts.notifications.off + counts.notifications.notin).toBe(counts.families);
-    expect(counts.payments.monthly + counts.payments.payg + counts.payments.overdue + counts.payments.none).toBe(counts.children);
+    expect(counts.payments.monthly + counts.payments.check + counts.payments.payg + counts.payments.overdue + counts.payments.none).toBe(counts.children);
   });
 
   it("says whether a notification can reach the family", async () => {
@@ -79,7 +80,9 @@ describe("club health", () => {
     const yusuf = mine(facts).children.find((c) => c.id === DEV_IDS.yusuf)!;
     expect(yusuf.missed).toBe(3);
     expect(yusuf.lastHere).not.toBeNull();
-    expect(healthRows(facts, "attendance", "3").map((r) => r.key)).toContain(DEV_IDS.yusuf);
+    // He came once, then missed 3: drifting, and in "All drifting".
+    expect(healthRows(facts, "attendance", "drift").map((r) => r.key)).toContain(DEV_IDS.yusuf);
+    expect(healthRows(facts, "attendance", "3plus").map((r) => r.key)).toContain(DEV_IDS.yusuf);
     expect(facts.families.flatMap((f) => f.children).find((c) => c.id === other)!.missed).toBe(0);
   });
 
@@ -105,15 +108,19 @@ describe("club health, the pure parts", () => {
     expect(messageState(family({ posts: 0 }))).toBeNull();
     expect(notifyState(family({ parents: [parent({ onApp: false })] }))).toBe("notin");
     expect(notifyState(family({ parents: [parent(), parent({ id: "p2", notificationsOn: true })] }))).toBe("on");
-    expect([0, 1, 2, 3, 4, 9].map(awayBucket)).toEqual([null, null, "2", "3", "4", "4"]);
-    expect(["active", "self_reported", "pay_as_you_go", "overdue", "missing"].map(payState)).toEqual(["monthly", "monthly", "payg", "overdue", "none"]);
+    const came = "2026-10-01";
+    expect([0, 1, 2, 3, 4, 5, 9].map((missed) => awayStage({ missed, lastHere: came }))).toEqual([null, null, "slip", "drift", "drift", "quiet", "quiet"]);
+    // Never come this season: an early warning at 2, "not been yet" from 3, however many.
+    expect([2, 3, 9].map((missed) => awayStage({ missed, lastHere: null }))).toEqual(["slip", "never", "never"]);
+    expect(["active", "self_reported", "pay_as_you_go", "overdue", "missing"].map(payState)).toEqual(["monthly", "check", "payg", "overdue", "none"]);
   });
 
   it("puts the family that's been quiet longest first, and words the heading by the count", () => {
     const f = facts([family({ id: "a", name: "A" }), family({ id: "b", name: "B", parents: [parent({ lastOpened: "2026-10-01" })] }), family({ id: "c", name: "C", parents: [parent({ lastOpened: null })] })]);
     expect(healthRows(f, "messages", "none").map((r) => r.title)).toEqual(["C", "B", "A"]);
     expect(listHeading(f, "messages", "none", 3)).toBe("3 families saw none of this week's posts");
-    expect(listHeading(f, "attendance", "4", 1)).toBe("1 child has missed 4 or more sessions in a row");
+    expect(listHeading(f, "attendance", "quiet", 1)).toBe("1 child has gone quiet: 5 or more sessions missed in a row");
+    expect(listHeading(f, "attendance", "never", 2)).toBe("2 children haven't been to a session this season");
   });
 
   it("picks what's worth doing, and says nothing when all is well", () => {
@@ -122,7 +129,7 @@ describe("club health, the pure parts", () => {
     const f = facts([family(), family({ id: "f2", children: [child({ id: "c2", missed: 5 })], seen: 2, read: 2 })]);
     const actions = healthActions(f, countHealth(f));
     expect(actions.length).toBeLessThanOrEqual(3);
-    expect(actions[0].text).toBe("1 child has missed 4 sessions or more");
+    expect(actions[0].text).toBe("1 child has gone quiet or not been this season");
     expect(actions[0].detail).toContain("still on a monthly plan");
     expect(actions.every((a) => a.href.startsWith("/admin/health/parents?tab="))).toBe(true);
   });
@@ -130,7 +137,9 @@ describe("club health, the pure parts", () => {
   it("reads the address safely and writes one spreadsheet line per parent", () => {
     expect(readTab("payments")).toBe("payments");
     expect(readTab("'; drop table")).toBe("messages");
-    expect(readFilter("attendance", "3")).toBe("3");
+    expect(readFilter("attendance", "drift")).toBe("drift");
+    // An old link (the stages used to be numbers) opens the tab's first list rather than failing.
+    expect(readFilter("attendance", "4")).toBe("3plus");
     // The attendance tab opens on "3 or more", the overview's drifting-away list.
     expect(readFilter("attendance", "none")).toBe("3plus");
     const f = facts([family({ parents: [parent(), parent({ id: "p2", name: "Adnan Sample", phone: null })] })]);

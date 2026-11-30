@@ -131,20 +131,22 @@ export default async function ClubHealthPage({ searchParams }: PageProps<"/admin
 
         <Section title="Who's stopped coming?">
           <p className="text-small text-ink-muted">Children who have missed their latest sessions in a row:</p>
-          <div className="grid grid-cols-3 gap-2">
-            <Stat n={counts.attendance["2"]} label="missed 2" tab="attendance" f="2" tone="plain" group={group} />
-            <Stat n={counts.attendance["3"]} label="missed 3" tab="attendance" f="3" tone="gold" group={group} />
-            <Stat n={counts.attendance["4"]} label="missed 4 or more" tab="attendance" f="4" tone="warn" group={group} />
+          <div className="grid grid-cols-2 gap-2">
+            <Stat n={counts.attendance.slip} label="early warning, missed 2" tab="attendance" f="slip" tone="plain" group={group} />
+            <Stat n={counts.attendance.drift} label="drifting, missed 3 or 4" tab="attendance" f="drift" tone="gold" group={group} />
+            <Stat n={counts.attendance.quiet} label="gone quiet, missed 5 or more" tab="attendance" f="quiet" tone="warn" group={group} />
+            <Stat n={counts.attendance.never} label="not been this season" tab="attendance" f="never" tone="warn" group={group} />
           </div>
           <Means>{means.attendance}</Means>
         </Section>
 
         <Section title="How is everyone paying?">
           <div className="grid grid-cols-2 gap-2">
-            <Stat n={counts.payments.monthly} label="monthly plan" tab="payments" f="monthly" tone="good" group={group} />
-            <Stat n={counts.payments.payg} label="pay as you go" tab="payments" f="payg" tone="plain" group={group} />
             <Stat n={counts.payments.overdue} label="overdue" tab="payments" f="overdue" tone="warn" group={group} />
             <Stat n={counts.payments.none} label="no plan chosen" tab="payments" f="none" tone="warn" group={group} />
+            <Stat n={counts.payments.check} label="say set up, to check" tab="payments" f="check" tone="gold" group={group} />
+            <Stat n={counts.payments.payg} label="pay as you go" tab="payments" f="payg" tone="plain" group={group} />
+            <Stat n={counts.payments.monthly} label="monthly plan" tab="payments" f="monthly" tone="good" group={group} />
           </div>
           <Means>{means.payments}</Means>
         </Section>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { MessageCircle, MessageSquare, Phone } from "lucide-react";
 import { PageHeader } from "@/components/admin/bits";
-import { FILTERS, TABS, TAB_QUESTIONS, TAB_SHORT, chipLabel, countHealth, healthRows, listDraft, listHeading, loadHealth, readFilter, readTab, type HealthCounts, type Tab } from "@/lib/admin/health";
+import { FILTERS, TABS, TAB_QUESTIONS, TAB_SHORT, chipLabel, countHealth, filterMeaning, healthRows, listDraft, listHeading, loadHealth, readFilter, readTab, type HealthCounts, type Tab } from "@/lib/admin/health";
 import { coachLimit, requireStaff } from "@/lib/auth/session";
 import { AGE_GROUPS } from "@/lib/domain";
 import { asUser } from "@/lib/db";
@@ -33,10 +33,22 @@ export default async function HealthParentsPage({ searchParams }: PageProps<"/ad
   const all = params.all === "1";
   const facts = await asUser(user.id, (tx) => loadHealth(tx, group ? [group] : allowed));
   const counts = countHealth(facts);
-  const rows = healthRows(facts, tab, filter);
+  // "Only those the app can't reach": no parent on the app with notifications on. An app message won't land, so they
+  // need a call, a WhatsApp or a word at the gate. Not on the Reach tab, which is about exactly that.
+  const unreachable = (r: { parents: { onApp: boolean; notificationsOn: boolean }[] }) => !r.parents.some((p) => p.onApp && p.notificationsOn);
+  const canNarrow = tab !== "notifications";
+  const narrow = canNarrow && params.reach === "no";
+  const listed = healthRows(facts, tab, filter);
+  const cannotReach = listed.filter(unreachable).length;
+  const rows = narrow ? listed.filter(unreachable) : listed;
   const shown = all ? rows : rows.slice(0, SHOWN);
   const isAdmin = user.staff!.role === "admin";
-  const q = (t: Tab, f: string, extra = "") => `/admin/health/parents?tab=${t}&f=${f}${group ? `&group=${group}` : ""}${extra}`;
+  const link = (o: { t?: Tab; f?: string; g?: string | null; reach?: boolean; extra?: string }) => {
+    const g = o.g === undefined ? group : o.g;
+    const r = o.reach === undefined ? narrow : o.reach;
+    return `/admin/health/parents?tab=${o.t ?? tab}&f=${o.f ?? filter}${g ? `&group=${g}` : ""}${r ? "&reach=no" : ""}${o.extra ?? ""}`;
+  };
+  const q = (t: Tab, f: string, extra = "") => link({ t, f, extra, reach: t === "notifications" ? false : undefined });
   const families = new Set(rows.map((r) => r.parents.map((p) => p.id).sort().join("|") || r.key)).size;
   const draft = listDraft(tab, filter);
   const list = `${tab}:${filter}${group ? `:${group}` : ""}`;
@@ -44,7 +56,7 @@ export default async function HealthParentsPage({ searchParams }: PageProps<"/ad
   // The one way to reach the whole list: a post to just these families (replies come back as private chats), or the
   // tool already made for the job (invites for parents not on the app, the how-to email for notifications off).
   const bulk =
-    rows.length === 0
+    rows.length === 0 || narrow
       ? null
       : tab === "notifications" && filter === "notin"
         ? { href: "/admin/parents", label: "Go to invites for parents not on the app" }
@@ -67,19 +79,21 @@ export default async function HealthParentsPage({ searchParams }: PageProps<"/ad
           ))}
         </nav>
         <nav aria-label="Which" className="flex flex-wrap gap-2">
-          {FILTERS[tab].map((f) => {
+          {FILTERS[tab].map((f, i) => {
             const on = f === filter;
             const n = countFor(counts, tab, f);
+            // Attendance's first chip is the other three stages together: a line after it says so by layout.
+            const whole = tab === "attendance" && i === 0;
             return (
               <Link
                 key={f}
                 href={q(tab, f)}
                 aria-current={on ? "page" : undefined}
                 aria-label={`${chipLabel(tab, f)}: ${n}`}
-                className={`inline-flex min-h-12 items-center gap-2 rounded-pill border pr-1.5 pl-3.5 text-small font-bold ${on ? "border-pitch bg-pitch text-on-pitch" : "border-line bg-paper text-ink"}`}
+                className={`inline-flex min-h-12 items-center gap-2 rounded-pill border pr-1.5 pl-3.5 text-small font-bold ${on ? "border-pitch bg-pitch text-on-pitch" : n === 0 ? "border-line bg-paper text-ink-muted" : "border-line bg-paper text-ink"} ${whole ? "basis-full justify-between sm:basis-auto" : ""}`}
               >
                 {chipLabel(tab, f)}
-                {/* The count in its own bubble, so "Only 2" and 9 never read as "29". */}
+                {/* The count in its own bubble, so a word and a number never run together. */}
                 <span aria-hidden className={`grid h-8 min-w-8 place-items-center rounded-pill px-2 text-meta tabular-nums ${on ? "bg-paper text-ink" : "bg-fill text-ink"}`}>
                   {n}
                 </span>
@@ -87,18 +101,48 @@ export default async function HealthParentsPage({ searchParams }: PageProps<"/ad
             );
           })}
         </nav>
+        {filterMeaning(tab, filter) ? <p className="text-small text-ink-muted">{filterMeaning(tab, filter)}</p> : null}
+        {allowed.length > 1 || canNarrow ? (
+          <div className="flex flex-col gap-2 border-t border-line pt-3">
+            {allowed.length > 1 ? (
+              <nav aria-label="Group" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                {[null, ...allowed].map((g) => (
+                  <Link
+                    key={g ?? "all"}
+                    href={link({ g })}
+                    aria-current={g === group ? "page" : undefined}
+                    className={`inline-flex min-h-12 shrink-0 items-center rounded-web px-3.5 text-small font-bold ${g === group ? "bg-ink text-paper" : "bg-fill text-ink"}`}
+                  >
+                    {g ?? "All groups"}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
+            {canNarrow ? (
+              <Link
+                href={link({ reach: !narrow })}
+                role="switch"
+                aria-checked={narrow}
+                className="flex min-h-12 items-center justify-between gap-3 rounded-web text-small font-bold text-ink"
+              >
+                <span>
+                  Only those the app can&rsquo;t reach <span className="font-normal text-ink-muted">({cannotReach})</span>
+                </span>
+                <span aria-hidden className={`relative h-7 w-12 shrink-0 rounded-pill transition-colors ${narrow ? "bg-grass" : "bg-line"}`}>
+                  <span className={`absolute top-1 h-5 w-5 rounded-pill bg-paper shadow-card transition-all ${narrow ? "left-6" : "left-1"}`} />
+                </span>
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
       </PageHeader>
 
       <div className="flex flex-col gap-1">
-        <h2 className="text-subhead font-bold">{rows.length ? listHeading(facts, tab, filter, rows.length) : "Nobody here."}</h2>
+        <h2 className="text-subhead font-bold">{rows.length ? listHeading(facts, tab, filter, rows.length) : narrow && listed.length ? "The app reaches everyone here." : "Nobody here."}</h2>
         {rows.length && (tab === "attendance" || tab === "payments") && families !== rows.length ? (
-          <p className="text-small text-ink-muted">
-            {families === 1 ? "All in 1 family." : `From ${families} families.`}
-            {tab === "attendance" ? " Only sessions where their group\u2019s register was taken count." : ""}
-          </p>
-        ) : tab === "attendance" && rows.length ? (
-          <p className="text-small text-ink-muted">Only sessions where their group&rsquo;s register was taken count.</p>
+          <p className="text-small text-ink-muted">{families === 1 ? "All in 1 family." : `From ${families} families.`}</p>
         ) : null}
+        {narrow && rows.length ? <p className="text-small text-ink-muted">No parent here gets app notifications, so a message in the app won&rsquo;t land. Call, WhatsApp or have a word at the gate.</p> : null}
       </div>
 
       {bulk ? (

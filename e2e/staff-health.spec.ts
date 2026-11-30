@@ -55,12 +55,21 @@ test("a coach sees Club health for their groups but can't download the list", as
   test.skip(!existsSync(COACH_STATE), "run with parent-app.spec.ts: needs its saved coach sign-in");
   const coach = await newContext(browser, { ...PHONE, storageState: COACH_STATE });
   const page = await coach.newPage();
-  await page.goto("/admin/health/parents?tab=attendance&f=4");
+  await page.goto("/admin/health/parents?tab=attendance&f=quiet");
   await expect(page.getByRole("heading", { name: "Is anyone drifting away?", level: 1 })).toBeVisible();
-  // The attendance tab opens on "3 or more"; each chip's count is in its name, apart from its words.
-  await expect(page.getByRole("link", { name: /^3 or more: \d+$/ })).toHaveAttribute("href", /f=3plus/);
+  // The attendance tab's stages have names, each chip's count is in its name apart from its words, and "All
+  // drifting" (where the tab opens) adds up the three stages after the early warning.
+  const count = async (name: string) => Number(/: (\d+)$/.exec((await page.getByRole("link", { name: new RegExp(`^${name}: \\d+$`) }).getAttribute("aria-label"))!)![1]);
+  await expect(page.getByRole("link", { name: /^All drifting: \d+$/ })).toHaveAttribute("href", /f=3plus/);
+  expect(await count("All drifting")).toBe((await count("Not been yet")) + (await count("Gone quiet")) + (await count("Drifting")));
+  await expect(page.getByText("Came earlier this season, then missed 5 or more in a row. The most likely to have left.")).toBeVisible();
+  // "Only those the app can't reach" narrows the list and takes away the app message, since it wouldn't land.
+  await page.getByRole("switch", { name: /^Only those the app can.t reach/ }).click();
+  await expect(page).toHaveURL(/reach=no/);
+  await expect(page.getByRole("switch", { name: /^Only those the app can.t reach/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("link", { name: /^Message (this family|these \d+ families)$/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Download this list as a spreadsheet" })).toHaveCount(0);
-  expect((await page.request.get("/api/admin/health?tab=attendance&f=4")).status()).toBe(403);
+  expect((await page.request.get("/api/admin/health?tab=attendance&f=quiet")).status()).toBe(403);
   await coach.close();
 });
 
