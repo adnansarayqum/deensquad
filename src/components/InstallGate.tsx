@@ -179,12 +179,12 @@ export function InstallGate({ isStaff }: { isStaff: boolean }) {
         <AppHeader>
           <div className="flex items-center gap-3">
             <Image src="/crest.png" alt="" width={52} height={52} className="rounded-web" priority />
-            <p className="text-small leading-5 font-bold text-floodlight">The Deen Squad Football Academy</p>
+            <p className="text-small leading-5 font-bold text-gold-text">The Deen Squad Football Academy</p>
           </div>
           <h2 id="install-gate-title" ref={heading} tabIndex={-1} className="font-display text-[44px] leading-[0.95] tracking-[0.02em] shadow-none outline-none">
             Add Deen Squad to your home screen
           </h2>
-          <p className="text-small leading-[22px] text-on-pitch-muted">Get club news notifications, and open it in one tap like an app.</p>
+          <p className="text-small leading-[22px] text-ink-muted">Get club news notifications, and open it in one tap like an app.</p>
         </AppHeader>
 
         <div className="flex flex-1 flex-col gap-4 px-4 pt-5 pb-4">

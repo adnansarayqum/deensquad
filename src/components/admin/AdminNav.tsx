@@ -14,7 +14,7 @@ export const STAFF_NAV = [
   { href: "/admin/health", label: "Club health", icon: Activity, section: "Today" },
   { href: "/admin/families", label: "Families", tab: true, icon: Users, section: "Families and messages" },
   { href: "/admin/messages", label: "Inbox", tab: true, icon: Inbox, section: "Families and messages" },
-  { href: "/admin/news", label: "Announcements", icon: Megaphone, section: "Families and messages" },
+  { href: "/admin/news", label: "Announcements", tileLabel: "Announce\u00ADments", icon: Megaphone, section: "Families and messages" },
   { href: "/admin/sessions", label: "Sessions", icon: CalendarDays, section: "Training" },
   { href: "/coach/plans", label: "Plans", icon: ClipboardList, section: "Training" },
   { href: "/coach/practice", label: "Practice sheets", icon: FileText, section: "Training" },
@@ -147,9 +147,13 @@ function TabBar({ items, isActive, label, unreadMessages }: { items: readonly It
     <nav
       ref={bar}
       aria-label="Club admin"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper px-1 pt-1.5 pb-[max(env(safe-area-inset-bottom),12px)] lg:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2 pb-[max(env(safe-area-inset-bottom),12px)] lg:hidden"
     >
-      <ul className="mx-auto grid max-w-[480px] grid-cols-5">
+      {/* Floats like the parents' bar (1 Dec 2026, the owner's request): a rounded card clear of the edges, in a
+          frame that lets taps in the gap through. No backdrop-filter here: it would make the More sheet, a fixed
+          child, position itself inside the card. The frame is measured, so --staff-bar-height counts the gap. */}
+      <div className="pointer-events-auto mx-auto max-w-[480px] rounded-[24px] border border-line bg-paper py-1.5 shadow-card">
+      <ul className="grid grid-cols-5">
         {tabs.map((item) => {
           const on = isActive(item);
           const Icon = item.icon;
@@ -177,13 +181,13 @@ function TabBar({ items, isActive, label, unreadMessages }: { items: readonly It
               </span>
               <span className="max-w-full truncate px-0.5 max-[239px]:sr-only">More</span>
             </summary>
-            {/* The scrim is behind the sheet and stops above the tab bar, so the bar stays as it was; tapping the
-                scrim closes More (the pointerdown listener). */}
-            <div aria-hidden className="fixed inset-x-0 top-0 bottom-[var(--staff-bar-height,72px)] -z-10 bg-pitch-deep/45" />
+            {/* The scrim covers the page but paints under the bar's card, so the bar stays as it was; tapping it
+                closes More (the pointerdown listener). */}
+            <div aria-hidden className="fixed inset-0 -z-10 bg-pitch-deep/45" />
             {/* A grid of tiles, not a long list: ten rows with hints ran past the screen at large text sizes (30 Nov
                 2026, the owner's screenshot), and every item should be on screen at once. */}
-            <div className="fixed inset-x-0 bottom-[var(--staff-bar-height,72px)] max-h-[75dvh] overflow-y-auto rounded-t-[22px] border-t border-line bg-paper px-3 pt-3 pb-3 shadow-card">
-              <ul className="mx-auto grid max-w-[480px] grid-cols-3 gap-2">
+            <div className="fixed inset-x-2 bottom-[calc(var(--staff-bar-height,84px)+8px)] mx-auto max-h-[72dvh] max-w-[480px] overflow-y-auto rounded-[24px] border border-line bg-paper p-2 shadow-card">
+              <ul className="mx-auto grid max-w-[480px] grid-cols-3 gap-1.5">
                 {rest.map((item) => {
                   const on = isActive(item);
                   const Icon = item.icon;
@@ -197,7 +201,8 @@ function TabBar({ items, isActive, label, unreadMessages }: { items: readonly It
                         }`}
                       >
                         <Icon aria-hidden size={24} className="shrink-0 text-grass-text" />
-                        <span className="break-words">{item.label}</span>
+                        {/* A long name carries a soft hyphen for the tile, so it breaks where it reads well, not mid-syllable. */}
+                        <span className="max-w-full break-words">{"tileLabel" in item ? item.tileLabel : item.label}</span>
                       </Link>
                     </li>
                   );
@@ -207,6 +212,7 @@ function TabBar({ items, isActive, label, unreadMessages }: { items: readonly It
           </details>
         </li>
       </ul>
+      </div>
     </nav>
   );
 }
