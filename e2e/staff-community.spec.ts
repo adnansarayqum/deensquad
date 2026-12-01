@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { devices, expect, test } from "@playwright/test";
+import sharp from "sharp";
 import { ADMIN_STATE, COACH_STATE, newContext, shot, signIn } from "./helpers";
 
 // The Community section (src/lib/community): an admin adds a weekly event and puts a practice sheet in Coach's
@@ -15,7 +16,7 @@ function nextThursday(): string {
   return `${d.toISOString().slice(0, 10)}T20:00`;
 }
 
-test("an admin adds an event and shares a sheet; a parent sees them on the Community page", async ({ browser }) => {
+test("an admin adds an event and shares a sheet; a parent sees them on the Community page", async ({ browser }, info) => {
   test.skip(!existsSync(ADMIN_STATE), "run with parent-app.spec.ts: needs its saved admin sign-in");
   const admin = await newContext(browser, { ...PHONE, storageState: ADMIN_STATE });
   const page = await admin.newPage();
@@ -32,9 +33,18 @@ test("an admin adds an event and shares a sheet; a parent sees them on the Commu
   await page.getByLabel(/^Finishes at/).fill("21:00");
   await page.getByLabel("Every week, same day and time").check();
   await page.getByLabel(/^Where/).fill("Bobby Moore Sports Hub");
-  await page.getByLabel(/^How to join/).fill("Just turn up");
+  // A pasted WhatsApp group link (the owner's screenshot, 1 Dec 2026: it ran off the card and couldn't be tapped).
+  await page.getByLabel(/^How to join/).fill("Just turn up, or join https://chat.whatsapp.com/HmiOE6UEfs0FYXdKDFb0sn?s=cl&p=i&iam=2");
+  // A photo with the event (the owner's request, 1 Dec 2026).
+  const photo = info.outputPath("pitch.jpg");
+  await sharp({ create: { width: 1200, height: 800, channels: 3, background: "#2f7d3a" } }).jpeg().toFile(photo);
+  const addForm = page.locator("form", { has: page.getByRole("button", { name: "Add event" }) });
+  await addForm.getByLabel("Add photos or videos").setInputFiles(photo);
+  await expect(addForm.locator('input[type="hidden"][name="media"]')).toHaveCount(1, { timeout: 30_000 });
   await page.getByRole("button", { name: "Add event" }).click();
   await expect(page.getByText("Event added.", { exact: true })).toBeVisible();
+  // The add form's picker starts empty again.
+  await expect(addForm.locator('input[type="hidden"][name="media"]')).toHaveCount(0);
   await expect(page.getByText("Edit Brothers' football")).toBeVisible();
   await expect(page.getByText("Every Thursday · 8pm to 9pm")).toBeVisible();
   await page.screenshot({ path: shot("admin-community"), fullPage: true });
@@ -62,7 +72,13 @@ test("an admin adds an event and shares a sheet; a parent sees them on the Commu
   await expect(parent.getByRole("heading", { name: "Brothers' football" })).toBeVisible();
   await expect(parent.getByText("Every Thursday · 8pm to 9pm")).toBeVisible();
   await expect(parent.getByText("For brothers")).toBeVisible();
-  await expect(parent.getByText("Just turn up")).toBeVisible();
+  await expect(parent.getByText(/Just turn up, or join/)).toBeVisible();
+  await expect(parent.getByRole("link", { name: "Join the WhatsApp group (opens outside the app)" })).toHaveAttribute(
+    "href",
+    "https://chat.whatsapp.com/HmiOE6UEfs0FYXdKDFb0sn?s=cl&p=i&iam=2",
+  );
+  expect(await parent.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await expect(parent.getByRole("link", { name: /^Brothers' football: photo/ })).toBeVisible();
   await expect(parent.getByRole("link", { name: "Directions to Brothers' football" })).toHaveAttribute("href", /google\.com\/maps\/search/);
   await parent.screenshot({ path: shot("parent-community-whats-on"), fullPage: true });
 

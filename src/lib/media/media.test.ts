@@ -175,4 +175,30 @@ describe("photos and videos", () => {
     expect(existsSync(join(dir, xKey))).toBe(false);
     expect(await t.asUser(admin, (tx) => findMedia(tx, y.media.id))).not.toBeNull();
   });
+
+  it("an event's photos are seen while it's on show, only admins attach them, and they're never cleaned up", async () => {
+    const [p, q] = await Promise.all([upload(await photoWithLocation(), adminStaff), upload(await photoWithLocation(), coachStaff)]);
+    if (!p.ok || !q.ok) throw new Error("upload failed");
+    const [{ id: event }] = await t.asSystem((tx) =>
+      tx.query<{ id: string }>(
+        `insert into community_events (title, audience, starts_at, active, created_by) values ('Brothers football', 'brothers', now() + interval '2 days', true, $1) returning id`,
+        [adminStaff],
+      ),
+    );
+    expect(await t.asUser(admin, (tx) => attachMedia(tx, "event", event, [p.media.id], adminStaff))).toBeNull();
+    // Any signed-in family can see it, as they can the event.
+    expect(await t.asUser(other, (tx) => findMedia(tx, p.media.id))).not.toBeNull();
+    expect((await t.asUser(parent, (tx) => loadMediaFor(tx, "event", [event]))).get(event)?.map((m) => m.id)).toEqual([p.media.id]);
+    // A coach can't put a photo on an event.
+    await expect(t.asUser(coach, (tx) => attachMedia(tx, "event", event, [q.media.id], coachStaff))).rejects.toThrow();
+    // Not cleaned up while it's on the event.
+    const later = new Date(Date.now() + 25 * 3600_000);
+    expect((await t.asSystem((tx) => orphanedMedia(tx, later))).map((o) => o.id)).not.toContain(p.media.id);
+    // Hidden: families no longer see the photo.
+    await t.asSystem((tx) => tx.query(`update community_events set active = false where id = $1`, [event]));
+    expect(await t.asUser(parent, (tx) => findMedia(tx, p.media.id))).toBeNull();
+    // Saved again with none: it comes off.
+    expect(await t.asUser(admin, (tx) => attachMedia(tx, "event", event, [], adminStaff))).toBeNull();
+    expect((await t.asSystem((tx) => orphanedMedia(tx, later))).map((o) => o.id)).toContain(p.media.id);
+  });
 });

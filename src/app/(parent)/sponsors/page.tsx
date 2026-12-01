@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LinkedText } from "@/components/LinkedText";
 import { ExternalLink } from "lucide-react";
 import { BackHeader } from "@/components/BackHeader";
 import { SponsorCard } from "@/components/SponsorLogo";
@@ -33,12 +34,12 @@ export default async function SponsorsPage({ searchParams }: PageProps<"/sponsor
               <h2 className="text-subhead font-bold break-words">{s.name}</h2>
               {s.sponsorsWhat ? <p className="text-small text-ink-muted">Sponsors the {s.sponsorsWhat}</p> : null}
             </div>
-            {s.about ? <p className="text-body leading-6">{s.about}</p> : null}
+            {s.about ? <LinkedText text={s.about} className="text-body leading-6" /> : null}
             {s.offer ? (
               <div className="rounded-web bg-gold-tint px-3 py-2.5">
                 <p className="text-meta font-bold text-gold-text">For Deen Squad families</p>
                 <p className="text-body font-bold">{s.offer}</p>
-                {s.offerHow ? <p className="text-small text-ink-muted">{s.offerHow}</p> : null}
+                {s.offerHow ? <LinkedText text={s.offerHow} className="text-small text-ink-muted" /> : null}
               </div>
             ) : null}
             {s.linkUrl ? (

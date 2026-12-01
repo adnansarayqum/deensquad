@@ -6,6 +6,7 @@ import { UUID } from "../auth/tokens";
 import { londonDate, londonIsoDate, londonTime } from "../dates";
 import { asUser } from "../db";
 import { readLondonDateTime } from "../incidents/data";
+import { attachOrThrow, formMedia, withMediaProblem } from "../media/attach";
 import { cleanSponsorLink } from "../sponsors/data";
 import { cleanBody, cleanText } from "../validate";
 import { isAudience } from "./events";
@@ -53,7 +54,11 @@ export async function saveEvent(_prev: CommunityFormState, formData: FormData): 
     link,
     formData.get("active") === "on",
   ];
-  const saved = await asUser(user.id, async (tx) => {
+  // Photos and videos (as on news and sessions): uploaded already by the picker, or sent with the form without it.
+  const media = await formMedia(formData, user.staff.id);
+  if ("error" in media) return { error: media.error };
+
+  const saved = await withMediaProblem(() => asUser(user.id, async (tx) => {
     const existing = typeof id === "string" && UUID.test(id) ? id : null;
     const rows = existing
       ? await tx.query(
@@ -67,8 +72,12 @@ export async function saveEvent(_prev: CommunityFormState, formData: FormData): 
            values ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12) returning id`,
           [...values, user.staff.id],
         );
-    return rows.length === 1;
-  });
+    const [row] = rows as { id: string }[];
+    if (!row) return false;
+    await attachOrThrow(tx, "event", row.id, media.ids, user.staff.id);
+    return true;
+  }));
+  if (typeof saved === "object") return saved;
   if (!saved) return { error: "That event isn't there any more. Reload the page." };
   refresh();
   return { saved: true };

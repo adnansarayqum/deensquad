@@ -2,17 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { FoldCard, PageHeader, Section } from "@/components/admin/bits";
 import { StatefulForm } from "@/components/admin/StatefulForm";
+import { MediaPicker } from "@/components/media/MediaPicker";
 import { Pill } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth/session";
 import { removeEvent, saveEvent } from "@/lib/community/actions";
 import { type CommunityEvent, loadEvents } from "@/lib/community/data";
 import { AUDIENCES, AUDIENCE_LABELS, eventWhen, londonInputValue, londonTimeValue, nextOccurrence } from "@/lib/community/events";
 import { asUser } from "@/lib/db";
+import { loadMediaFor, type MediaItem } from "@/lib/media/data";
+import { PHOTO_CONSENT_HINT } from "@/lib/media/limits";
 import { loadCommunitySheets } from "@/lib/plans/data";
 
 export const metadata: Metadata = { title: "Community" };
 
-function EventFields({ e }: { e?: CommunityEvent }) {
+function EventFields({ e, media = [], fresh }: { e?: CommunityEvent; media?: MediaItem[]; fresh?: number }) {
   const key = e?.id ?? "new";
   return (
     <div className="flex flex-col gap-4 lg:max-w-3xl">
@@ -87,6 +90,8 @@ function EventFields({ e }: { e?: CommunityEvent }) {
           <input id={`link-${key}`} name="link" type="url" defaultValue={e?.linkUrl ?? ""} maxLength={500} placeholder="https://" className="field" />
         </div>
       </div>
+      {/* A new event's picker starts empty again once one has been added (the count changes). */}
+      <MediaPicker key={fresh} initial={media} hint={`Shown with the event on the Community page. ${PHOTO_CONSENT_HINT}`} />
       <label className="flex min-h-12 items-center gap-3">
         <input type="checkbox" name="active" defaultChecked={e ? e.active : true} className="check" />
         <span className="text-small font-bold">Show to parents</span>
@@ -98,7 +103,10 @@ function EventFields({ e }: { e?: CommunityEvent }) {
 export default async function AdminCommunityPage() {
   const user = await requireAdmin();
   const now = new Date();
-  const [events, sheets] = await asUser(user.id, async (tx) => [await loadEvents(tx), await loadCommunitySheets(tx)] as const);
+  const [events, sheets, media] = await asUser(user.id, async (tx) => {
+    const list = await loadEvents(tx);
+    return [list, await loadCommunitySheets(tx), await loadMediaFor(tx, "event", list.map((e) => e.id))] as const;
+  });
   const rows = events
     .map((e) => ({ e, next: nextOccurrence(e, now) }))
     .sort((a, b) => Number(!a.next) - Number(!b.next) || (a.next?.start ?? a.e.startsAt).getTime() - (b.next?.start ?? b.e.startsAt).getTime());
@@ -108,7 +116,7 @@ export default async function AdminCommunityPage() {
 
       <FoldCard id="add-event" title="Add an event" open={events.length === 0}>
         <StatefulForm action={saveEvent} submitLabel="Add event" savedMessage="Event added.">
-          <EventFields />
+          <EventFields fresh={events.length} />
         </StatefulForm>
       </FoldCard>
 
@@ -123,7 +131,7 @@ export default async function AdminCommunityPage() {
           </summary>
           <div className="flex flex-col gap-5 border-t border-line p-4">
             <StatefulForm action={saveEvent} submitLabel={`Save ${e.title}`} savedMessage="Saved.">
-              <EventFields e={e} />
+              <EventFields e={e} media={media.get(e.id) ?? []} />
             </StatefulForm>
             <StatefulForm action={removeEvent} submitLabel={`Remove ${e.title}`} savedMessage="Event removed." className="border-t border-line pt-4">
               <input type="hidden" name="id" value={e.id} />

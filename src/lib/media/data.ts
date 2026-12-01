@@ -2,7 +2,7 @@ import type { Queryable } from "../db/types";
 import { MAX_MEDIA_ITEMS, ORPHAN_HOURS } from "./limits";
 
 // The media rows (migration 0038) and what they're attached to. Reading goes through row level security: a parent
-// gets only pictures and videos on news, sessions and messages they can already read.
+// gets only pictures and videos on news, sessions, messages and What's on events they can already read.
 
 export type MediaItem = {
   id: string;
@@ -13,13 +13,17 @@ export type MediaItem = {
   poster: boolean;
 };
 
-export type MediaTarget = "announcement" | "session" | "message";
+export type MediaTarget = "announcement" | "session" | "message" | "event";
 
 const LINK: Record<MediaTarget, { table: string; column: string }> = {
   announcement: { table: "announcement_media", column: "announcement_id" },
   session: { table: "session_media", column: "session_id" },
   message: { table: "message_media", column: "message_id" },
+  event: { table: "community_event_media", column: "event_id" },
 };
+
+/** Targets whose list is replaced on each save (an edit page), rather than added to once. */
+export const REPLACED_ON_SAVE: readonly MediaTarget[] = ["session", "event"];
 
 type Row = { id: string; kind: "image" | "video"; width: number | null; height: number | null; duration_seconds: number | null; has_poster: boolean };
 const item = (r: Row): MediaItem => ({ id: r.id, kind: r.kind, width: r.width, height: r.height, duration: r.duration_seconds, poster: r.has_poster });
@@ -80,16 +84,17 @@ export async function attachMedia(tx: Queryable, target: MediaTarget, ownerId: s
            (m.uploaded_by = $2
              and not exists (select 1 from announcement_media l where l.media_id = m.id)
              and not exists (select 1 from session_media l where l.media_id = m.id)
-             and not exists (select 1 from message_media l where l.media_id = m.id))
+             and not exists (select 1 from message_media l where l.media_id = m.id)
+             and not exists (select 1 from community_event_media l where l.media_id = m.id))
            or exists (select 1 from ${table} l where l.media_id = m.id and l.${column} = $3)
          )`,
       [[...ids], staffId, ownerId],
     );
     if (ok.length !== ids.length) return "One of the photos or videos has gone. Remove it and add it again.";
   }
-  if (target === "session") {
+  if (REPLACED_ON_SAVE.includes(target)) {
     // Taken off and put back in the new order; anything left off is cleaned up with the other unattached uploads.
-    await tx.query(`delete from session_media where session_id = $1`, [ownerId]);
+    await tx.query(`delete from ${table} where ${column} = $1`, [ownerId]);
   }
   if (ids.length) {
     await tx.query(
@@ -139,6 +144,7 @@ export async function orphanedMedia(tx: Queryable, now: Date, limit = 200): Prom
        and not exists (select 1 from announcement_media l where l.media_id = m.id)
        and not exists (select 1 from session_media l where l.media_id = m.id)
        and not exists (select 1 from message_media l where l.media_id = m.id)
+       and not exists (select 1 from community_event_media l where l.media_id = m.id)
      order by m.created_at limit $3`,
     [now, ORPHAN_HOURS, limit],
   );

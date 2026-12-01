@@ -5,11 +5,14 @@ import { BackHeader } from "@/components/BackHeader";
 import { Attachment } from "@/components/plans/Attachment";
 import { VideoCard } from "@/components/plans/VideoCard";
 import { StepsText } from "@/components/StepsText";
+import { LinkedText } from "@/components/LinkedText";
+import { MediaGallery } from "@/components/media/MediaGallery";
 import { Card, Pill } from "@/components/ui";
 import { requireParent } from "@/lib/auth/session";
 import { loadEvents, upcomingEvents } from "@/lib/community/data";
 import { AUDIENCE_LABELS, eventTile, eventWhen } from "@/lib/community/events";
 import { asUser } from "@/lib/db";
+import { loadMediaFor } from "@/lib/media/data";
 import { attachmentTitle } from "@/lib/files";
 import { staffNameForParents } from "@/lib/greeting";
 import { backTarget } from "@/lib/parent/tabs";
@@ -26,7 +29,10 @@ export default async function CommunityPage({ searchParams }: PageProps<"/commun
   const corner = params.show === "corner";
   const user = await requireParent();
   const now = new Date();
-  const [events, sheets] = await asUser(user.id, async (tx) => [upcomingEvents(await loadEvents(tx), now), await loadCommunitySheets(tx)] as const);
+  const [events, sheets, media] = await asUser(user.id, async (tx) => {
+    const list = upcomingEvents(await loadEvents(tx), now);
+    return [list, await loadCommunitySheets(tx), await loadMediaFor(tx, "event", list.map((e) => e.id))] as const;
+  });
   const tab = (on: boolean) =>
     `flex min-h-11 flex-1 items-center justify-center rounded-web px-2 text-small font-bold ${on ? "bg-paper text-ink shadow-card" : "text-ink-muted"}`;
   return (
@@ -81,8 +87,9 @@ export default async function CommunityPage({ searchParams }: PageProps<"/commun
                       </span>
                     </div>
                   </div>
-                  {e.details ? <p className="text-body leading-6 whitespace-pre-line">{e.details}</p> : null}
-                  {e.howToJoin ? <p className="text-body leading-6 font-bold">{e.howToJoin}</p> : null}
+                  {media.get(e.id)?.length ? <MediaGallery items={media.get(e.id)!} label={e.title} /> : null}
+                  {e.details ? <LinkedText text={e.details} className="text-body leading-6" /> : null}
+                  {e.howToJoin ? <LinkedText text={e.howToJoin} className="text-body leading-6 font-bold" /> : null}
                   {directions || e.linkUrl ? (
                     <div className="flex flex-wrap gap-2">
                       {directions ? (
